@@ -1,0 +1,702 @@
+// MaCompta Web — schéma Prisma
+// Montants : entiers en centimes (BigInt en base, number safe-integer dans le code via src/lib/money.ts)
+// Quantités : Decimal(12,3), converties en milli-unités pour les calculs.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  OWNER
+  ADMIN
+  ACCOUNTANT
+  SALES
+  READER
+}
+
+enum VatRegime {
+  DEBITS
+  ENCAISSEMENTS
+}
+
+enum CashLimitPeriod {
+  DAY
+  MONTH
+  NONE
+}
+
+enum CashLimitMode {
+  WARN
+  BLOCK
+}
+
+enum EInvoiceEnv {
+  TEST
+  PRODUCTION
+}
+
+enum PartnerType {
+  CLIENT
+  SUPPLIER
+}
+
+enum TaxKind {
+  COLLECTED
+  DEDUCTIBLE
+}
+
+enum TaxCategory {
+  STANDARD
+  EXEMPT_NO_CREDIT
+  EXEMPT_WITH_CREDIT
+  OUT_OF_SCOPE
+}
+
+enum DocumentType {
+  QUOTE
+  INVOICE
+  CREDIT_NOTE
+  PURCHASE_ORDER
+  PURCHASE_INVOICE
+}
+
+enum DocumentStatus {
+  DRAFT
+  VALIDATED
+  PARTIALLY_PAID
+  PAID
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  CHEQUE
+  EFFET
+  VIREMENT
+  CARTE
+}
+
+enum PaymentDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum PaymentStatus {
+  ACTIVE
+  FAILED
+}
+
+enum InstrumentType {
+  CHEQUE
+  EFFET
+}
+
+enum InstrumentDirection {
+  RECEIVED
+  ISSUED
+}
+
+enum InstrumentStatus {
+  DRAFT
+  PORTFOLIO
+  DEPOSITED
+  COLLECTED
+  UNPAID
+  CANCELLED
+}
+
+enum VatPeriodType {
+  MONTHLY
+  QUARTERLY
+}
+
+enum EInvoiceStatus {
+  PENDING
+  SENDING
+  SENT
+  ACCEPTED
+  REJECTED
+  ERROR
+}
+
+enum NotificationType {
+  INVOICE_DUE
+  INSTRUMENT_DUE
+  SYSTEM
+}
+
+// ---------------------------------------------------------------------------
+// Identité & sociétés
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  locale       String   @default("fr")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships  Membership[]
+  resetTokens  PasswordResetToken[]
+  notifications Notification[]
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Company {
+  id                 String          @id @default(cuid())
+  name               String
+  legalForm          String          @default("SARL")
+  capitalCents       BigInt          @default(0)
+  ice                String?
+  ifNumber           String?
+  rc                 String?
+  city               String?
+  patente            String?
+  cnss               String?
+  address            String?
+  phone              String?
+  email              String?
+  logoUrl            String?
+  vatRegime          VatRegime       @default(DEBITS)
+  currency           String          @default("MAD")
+  timezone           String          @default("Africa/Casablanca")
+  legalMentions      String?
+  invoiceFooterNote  String?
+  paymentTermsDays   Int             @default(30)
+  // Taux de pénalité de retard en points de base (0 = non renseigné, mention générique)
+  latePenaltyRateBps Int             @default(0)
+  requireClientIce   Boolean         @default(false)
+  // Plafond espèces : 0 = désactivé. Valeur légale à confirmer (docs/A_VERIFIER.md)
+  cashLimitCents     BigInt          @default(0)
+  cashLimitPeriod    CashLimitPeriod @default(MONTH)
+  cashLimitMode      CashLimitMode   @default(WARN)
+  reminderDaysBefore Int             @default(3)
+  einvoiceEnabled    Boolean         @default(false)
+  einvoiceEnv        EInvoiceEnv     @default(TEST)
+  einvoiceMaxAttempts Int            @default(5)
+  einvoiceRetryBaseMinutes Int       @default(15)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  memberships        Membership[]
+  partners           Partner[]
+  bankAccounts       BankAccount[]
+  products           Product[]
+  taxes              Tax[]
+  documents          Document[]
+  sequences          Sequence[]
+  payments           Payment[]
+  instruments        PaymentInstrument[]
+  instrumentEvents   InstrumentEvent[]
+  allocations        Allocation[]
+  accounts           Account[]
+  accountingRules    AccountingRule[]
+  journalSequences   JournalSequence[]
+  journalEntries     JournalEntry[]
+  journalLines       JournalLine[]
+  vatReports         VatReport[]
+  einvoiceLogs       EInvoiceLog[]
+  auditLogs          AuditLog[]
+  attachments        Attachment[]
+  notifications      Notification[]
+  reportRubriques    ReportRubrique[]
+}
+
+model Membership {
+  id        String   @id @default(cuid())
+  userId    String
+  companyId String
+  role      Role     @default(OWNER)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+  @@index([companyId])
+}
+
+model Partner {
+  id                String      @id @default(cuid())
+  companyId         String
+  type              PartnerType
+  name              String
+  ice               String?
+  ifNumber          String?
+  rc                String?
+  patente           String?
+  cnss              String?
+  address           String?
+  city              String?
+  email             String?
+  phone             String?
+  paymentTermsDays  Int?
+  isActive          Boolean     @default(true)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  company           Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  documents         Document[]
+  payments          Payment[]
+
+  @@index([companyId, type])
+  @@index([companyId, name])
+  @@index([companyId, ice])
+}
+
+model BankAccount {
+  id        String   @id @default(cuid())
+  companyId String
+  label     String
+  bankName  String?
+  rib       String
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payments  Payment[]
+
+  @@index([companyId])
+}
+
+model Product {
+  id           String   @id @default(cuid())
+  companyId    String
+  name         String
+  description  String?
+  priceHtCents BigInt   @default(0)
+  taxId        String?
+  unit         String   @default("U")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  tax          Tax?     @relation(fields: [taxId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, name])
+}
+
+model Tax {
+  id           String      @id @default(cuid())
+  companyId    String
+  name         String
+  rateBps      Int
+  kind         TaxKind
+  category     TaxCategory @default(STANDARD)
+  rubriqueCode String
+  isDefault    Boolean     @default(false)
+  isActive     Boolean     @default(true)
+  sortOrder    Int         @default(0)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  company      Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  products     Product[]
+  lines        DocumentLine[]
+
+  @@unique([companyId, name])
+  @@index([companyId, kind])
+}
+
+// ---------------------------------------------------------------------------
+// Documents commerciaux
+// ---------------------------------------------------------------------------
+
+model Sequence {
+  id         String       @id @default(cuid())
+  companyId  String
+  type       DocumentType
+  fiscalYear Int
+  prefix     String
+  nextValue  Int          @default(1)
+  padding    Int          @default(4)
+  company    Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, type, fiscalYear])
+}
+
+model Document {
+  id               String         @id @default(cuid())
+  companyId        String
+  type             DocumentType
+  status           DocumentStatus @default(DRAFT)
+  number           String?
+  fiscalYear       Int
+  issueDate        DateTime
+  dueDate          DateTime?
+  partnerId        String
+  currency         String         @default("MAD")
+  notes            String?
+  paymentTerms     String?
+  latePenaltyNote  String?
+  subtotalHtCents  BigInt         @default(0)
+  discountCents    BigInt         @default(0)
+  totalHtCents     BigInt         @default(0)
+  totalVatCents    BigInt         @default(0)
+  totalTtcCents    BigInt         @default(0)
+  paidCents        BigInt         @default(0)
+  creditedCents    BigInt         @default(0)
+  originalInvoiceId String?
+  sourceQuoteId    String?
+  validatedAt      DateTime?
+  validatedById    String?
+  cancelledAt      DateTime?
+  createdById      String
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  company          Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  partner          Partner        @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  lines            DocumentLine[]
+  originalInvoice  Document?      @relation("CreditNoteOriginal", fields: [originalInvoiceId], references: [id], onDelete: NoAction)
+  creditNotes      Document[]     @relation("CreditNoteOriginal")
+  sourceQuote      Document?      @relation("QuoteConversion", fields: [sourceQuoteId], references: [id], onDelete: NoAction)
+  convertedInvoices Document[]    @relation("QuoteConversion")
+  allocations      Allocation[]
+  attachments      Attachment[]
+  einvoiceLogs     EInvoiceLog[]
+
+  @@unique([companyId, number])
+  @@index([companyId, type, status])
+  @@index([companyId, partnerId])
+  @@index([companyId, issueDate])
+  @@index([companyId, dueDate])
+  @@index([companyId, originalInvoiceId])
+}
+
+model DocumentLine {
+  id                String       @id @default(cuid())
+  companyId         String
+  documentId        String
+  position          Int          @default(0)
+  description       String
+  unit              String       @default("U")
+  quantity          Decimal      @db.Decimal(12, 3)
+  priceHtCents      BigInt
+  discountBps       Int          @default(0)
+  taxId             String?
+  taxName           String
+  taxRateBps        Int          @default(0)
+  taxCategory       TaxCategory  @default(STANDARD)
+  taxKind           TaxKind      @default(COLLECTED)
+  rubriqueCode      String       @default("")
+  isAsset           Boolean      @default(false)
+  lineGrossCents    BigInt       @default(0)
+  lineDiscountCents BigInt       @default(0)
+  lineSubtotalCents BigInt       @default(0)
+  lineTaxCents      BigInt       @default(0)
+  lineTotalCents    BigInt       @default(0)
+  document          Document     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  tax               Tax?         @relation(fields: [taxId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, documentId])
+}
+
+// ---------------------------------------------------------------------------
+// Encaissements, chèques et effets
+// ---------------------------------------------------------------------------
+
+model Payment {
+  id            String          @id @default(cuid())
+  companyId     String
+  direction     PaymentDirection
+  partnerId     String
+  date          DateTime
+  amountCents   BigInt
+  method        PaymentMethod
+  reference     String?
+  bankAccountId String?
+  feesCents     BigInt          @default(0)
+  status        PaymentStatus   @default(ACTIVE)
+  notes         String?
+  createdById   String
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  company       Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  partner       Partner         @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  bankAccount   BankAccount?    @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
+  allocations   Allocation[]
+  instrument    PaymentInstrument?
+
+  @@index([companyId, partnerId])
+  @@index([companyId, date])
+  @@index([companyId, method])
+}
+
+model PaymentInstrument {
+  id          String              @id @default(cuid())
+  companyId   String
+  paymentId   String              @unique
+  type        InstrumentType
+  direction   InstrumentDirection
+  number      String
+  bankName    String?
+  dueDate     DateTime
+  amountCents BigInt
+  status      InstrumentStatus    @default(DRAFT)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  company     Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payment     Payment             @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  events      InstrumentEvent[]
+
+  @@index([companyId, status, dueDate])
+  @@index([companyId, number])
+}
+
+model InstrumentEvent {
+  id           String            @id @default(cuid())
+  companyId    String
+  instrumentId String
+  fromStatus   InstrumentStatus?
+  toStatus     InstrumentStatus
+  note         String?
+  userId       String?
+  createdAt    DateTime          @default(now())
+
+  company      Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  instrument   PaymentInstrument @relation(fields: [instrumentId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, instrumentId])
+}
+
+model Allocation {
+  id          String   @id @default(cuid())
+  companyId   String
+  paymentId   String
+  documentId  String
+  amountCents BigInt
+  createdAt   DateTime @default(now())
+
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payment     Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@unique([paymentId, documentId])
+  @@index([companyId, documentId])
+}
+
+// ---------------------------------------------------------------------------
+// Comptabilité simplifiée (CGNC paramétrable)
+// ---------------------------------------------------------------------------
+
+model Account {
+  id           String   @id @default(cuid())
+  companyId    String
+  code         String
+  name         String
+  accountClass Int
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+}
+
+model AccountingRule {
+  id          String   @id @default(cuid())
+  companyId   String
+  key         String
+  accountCode String
+  label       String
+  updatedAt   DateTime @updatedAt
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, key])
+}
+
+model JournalSequence {
+  id          String  @id @default(cuid())
+  companyId   String
+  journalCode String
+  fiscalYear  Int
+  nextValue   Int     @default(1)
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, journalCode, fiscalYear])
+}
+
+model JournalEntry {
+  id           String        @id @default(cuid())
+  companyId    String
+  journalCode  String
+  number       String
+  date         DateTime
+  fiscalYear   Int
+  label        String
+  reference    String?
+  documentId   String?
+  paymentId    String?
+  instrumentId String?
+  createdById  String?
+  createdAt    DateTime      @default(now())
+
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lines        JournalLine[]
+
+  @@unique([companyId, number])
+  @@index([companyId, date])
+  @@index([companyId, journalCode, fiscalYear])
+  @@index([companyId, documentId])
+  @@index([companyId, paymentId])
+}
+
+model JournalLine {
+  id          String       @id @default(cuid())
+  companyId   String
+  entryId     String
+  accountCode String
+  label       String
+  debitCents  BigInt       @default(0)
+  creditCents BigInt       @default(0)
+
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  entry       JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, accountCode])
+  @@index([companyId, entryId])
+}
+
+// ---------------------------------------------------------------------------
+// TVA & rapports
+// ---------------------------------------------------------------------------
+
+model VatReport {
+  id            String        @id @default(cuid())
+  companyId     String
+  periodType    VatPeriodType
+  periodStart   DateTime
+  periodEnd     DateTime
+  regime        VatRegime
+  snapshot      Json
+  generatedById String?
+  generatedAt   DateTime      @default(now())
+  company       Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, periodStart, periodEnd])
+}
+
+model ReportRubrique {
+  id           String  @id @default(cuid())
+  companyId    String
+  key          String
+  label        String
+  rubriqueCode String  @default("")
+  sortOrder    Int     @default(0)
+  company      Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, key])
+}
+
+// ---------------------------------------------------------------------------
+// Facturation électronique (socle, aucun appel DGI réel)
+// ---------------------------------------------------------------------------
+
+model EInvoiceLog {
+  id             String        @id @default(cuid())
+  companyId      String
+  documentId     String
+  provider       String        @default("mock")
+  environment    EInvoiceEnv
+  status         EInvoiceStatus @default(PENDING)
+  attempts       Int           @default(0)
+  maxAttempts    Int           @default(5)
+  nextAttemptAt  DateTime?
+  idempotencyKey String        @unique
+  externalId     String?
+  payload        Json?
+  response       Json?
+  lastError      String?
+  archivedPath   String?
+  sentAt         DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  company        Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  document       Document      @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, environment])
+  @@index([companyId, status])
+  @@index([status, nextAttemptAt])
+}
+
+// ---------------------------------------------------------------------------
+// Audit, pièces jointes, notifications
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  companyId  String
+  userId     String?
+  userEmail  String?
+  action     String
+  entityType String
+  entityId   String
+  summary    String
+  metadata   Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+  @@index([companyId, entityType, entityId])
+}
+
+model Attachment {
+  id           String   @id @default(cuid())
+  companyId    String
+  documentId   String?
+  filename     String
+  mimeType     String
+  sizeBytes    Int
+  storageKey   String
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  document     Document? @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, documentId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  companyId String
+  userId    String
+  type      NotificationType
+  dedupeKey String?
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  company   Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, dedupeKey])
+  @@index([companyId, userId, readAt])
+}

@@ -37,6 +37,7 @@ const nextConfig: NextConfig = {
       './src/assets/fonts/**/*',
       './node_modules/pdfkit/js/standard-fonts/**/*',
       './node_modules/generator-function/**/*',
+      './node_modules/async-function/**/*',
     ],
   },
   async headers() {

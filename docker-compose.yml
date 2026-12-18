@@ -1,0 +1,71 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: macompta
+      POSTGRES_PASSWORD: macompta
+      POSTGRES_DB: macompta
+    ports:
+      - '55432:5432'
+    volumes:
+      - macompta_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U macompta -d macompta']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - '18025:1025'
+      - '18026:8025'
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://macompta:macompta@postgres:5432/macompta?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:-changez-ce-secret-en-production-0123456789abcdef}
+      AUTH_TRUST_HOST: 'true'
+      AUTH_URL: ${AUTH_URL:-http://localhost:13000}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:13000}
+      SMTP_HOST: mailpit
+      SMTP_PORT: '1025'
+      SMTP_SECURE: 'false'
+      MAIL_FROM: ${MAIL_FROM:-MaCompta Web <no-reply@macompta.local>}
+      CRON_SECRET: ${CRON_SECRET:-dev-cron-secret-changez-moi}
+      STORAGE_DIR: /app/storage
+      SEED_DEMO: ${SEED_DEMO:-true}
+    ports:
+      - '13000:3000'
+    volumes:
+      - macompta_storage:/app/storage
+
+  # Planificateur : déclenche les rappels et la file de facturation électronique toutes les 5 minutes
+  scheduler:
+    image: alpine:3.20
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      CRON_SECRET: ${CRON_SECRET:-dev-cron-secret-changez-moi}
+    command:
+      - sh
+      - -c
+      - 'while true; do wget -q -O- --header="x-cron-secret: $${CRON_SECRET}" http://app:3000/api/cron/run >/dev/null 2>&1 || true; sleep 300; done'
+
+volumes:
+  macompta_pgdata:
+  macompta_storage:

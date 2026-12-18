@@ -33,7 +33,11 @@ const nextConfig: NextConfig = {
   },
   serverExternalPackages: ['@react-pdf/renderer', 'pdfkit', 'argon2', 'exceljs', 'nodemailer'],
   outputFileTracingIncludes: {
-    '/**': ['./src/assets/fonts/**/*', './node_modules/pdfkit/js/standard-fonts/**/*'],
+    '/**': [
+      './src/assets/fonts/**/*',
+      './node_modules/pdfkit/js/standard-fonts/**/*',
+      './node_modules/generator-function/**/*',
+    ],
   },
   async headers() {
     return [{ source: '/(.*)', headers: securityHeaders }];

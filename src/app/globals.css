@@ -1,0 +1,142 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --primary: 221 70% 28%;
+    --primary-foreground: 210 40% 98%;
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 215 16% 42%;
+    --accent: 38 92% 50%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 72% 45%;
+    --destructive-foreground: 210 40% 98%;
+    --success: 145 63% 32%;
+    --warning: 32 95% 44%;
+    --border: 214 32% 88%;
+    --input: 214 32% 85%;
+    --ring: 221 70% 28%;
+    --radius: 0.5rem;
+  }
+  * {
+    @apply border-border;
+  }
+  html {
+    @apply antialiased;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings:
+      'rlig' 1,
+      'calt' 1;
+  }
+  [dir='rtl'] body {
+    font-family: 'Segoe UI', Tahoma, 'Noto Sans Arabic', sans-serif;
+  }
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-lg border bg-card text-card-foreground shadow-sm;
+  }
+  .card-header {
+    @apply flex flex-col gap-1 border-b px-4 py-3;
+  }
+  .card-title {
+    @apply text-base font-semibold;
+  }
+  .card-content {
+    @apply p-4;
+  }
+  .label {
+    @apply mb-1 block text-sm font-medium text-foreground;
+  }
+  .input {
+    @apply flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .select {
+    @apply flex h-9 w-full rounded-md border border-input bg-background px-2 py-1 text-sm shadow-sm;
+  }
+  .textarea {
+    @apply flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .table {
+    @apply w-full caption-bottom text-sm;
+  }
+  .table th {
+    @apply border-b px-3 py-2 text-start font-medium text-muted-foreground;
+  }
+  .table td {
+    @apply border-b px-3 py-2 align-middle;
+  }
+  .table tbody tr:hover {
+    @apply bg-muted/50;
+  }
+  .badge {
+    @apply inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-primary text-primary-foreground hover:bg-primary/90;
+  }
+  .btn-secondary {
+    @apply btn bg-secondary text-secondary-foreground hover:bg-secondary/80;
+  }
+  .btn-outline {
+    @apply btn border border-input bg-background hover:bg-muted;
+  }
+  .btn-destructive {
+    @apply btn bg-destructive text-destructive-foreground hover:bg-destructive/90;
+  }
+  .btn-ghost {
+    @apply btn hover:bg-muted;
+  }
+  .btn-sm {
+    @apply h-8 px-3 text-xs;
+  }
+  .btn-md {
+    @apply h-9 px-4;
+  }
+  .alert-error {
+    @apply rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive;
+  }
+  .alert-warning {
+    @apply rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning;
+  }
+  .alert-info {
+    @apply rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-foreground;
+  }
+  .alert-success {
+    @apply rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success;
+  }
+  .field-error {
+    @apply mt-1 text-xs text-destructive;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border-width: 0;
+  }
+}

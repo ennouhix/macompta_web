@@ -43,14 +43,17 @@ Le OWNER dispose de tous les droits, y compris la gestion des membres et les par
 
 Onglets disponibles :
 
-- **Société** : identité, adresse, identifiants fiscaux (ICE, IF, RC, patente, CNSS), régime TVA (débits/encaissements), délais de paiement, pénalités de retard, mentions légales, note de bas de facture.
+- **Société** : identité, adresse, identifiants fiscaux (ICE 15 chiffres, IF 6–10 chiffres, CNSS 5–15 chiffres contrôlés ; RC et patente libres), régime TVA (débits/encaissements), délais de paiement, pénalités de retard, mentions légales, note de bas de facture. Un **guide des mentions légales** adapté à la forme juridique (SARL, SARL AU, SA, SAS, SNC, auto-entrepreneur, association) affiche les points à vérifier. La **zone dangereuse** permet au OWNER de supprimer définitivement la société après saisie exacte de son nom (irréversible, audité).
 - **TVA** : taux collectés/déductibles (création, modification, activation, catégorie d'exonération, rubrique).
 - **Numérotation** : préfixes, compteur et exemple par type de document et exercice.
 - **Banques** : comptes bancaires avec RIB marocain (24 chiffres, clé mod 97 vérifiée), banque par défaut.
-- **Plan comptable** : comptes CGNC (code, libellé, classe), création et modification.
-- **Règles comptables** : affectation des journaux/opérations aux comptes (clients, fournisseurs, TVA, ventes, achats, banque, caisse, transit chèques/effets, frais bancaires).
+- **Plan comptable** : comptes CGNC (code, libellé, classe), création et modification (dont compte de résultat `1201` et retenue à payer `4421`, indicatifs).
+- **Règles comptables** : affectation des journaux/opérations aux comptes (clients, fournisseurs, retenue à la source, résultat, TVA, ventes, achats, banque, caisse, transit chèques/effets, frais bancaires).
 - **Rubriques TVA** : libellés et codes des rubriques du rapport de TVA.
 - **Seuils & rappels** : ICE client obligatoire, plafond des paiements en espèces (montant, période jour/mois/aucune, mode avertir/bloquer), nombre de jours avant échéance pour les rappels.
+- **Retenue à la source** (OWNER/ADMIN pour le paramétrage ; OWNER/ADMIN/ACCOUNTANT pour le reversement) : désactivée par défaut ; taux (%) et seuil HT (0 = sans seuil) paramétrables. Calculée sur le total HT des factures d'achat, déduite du net à payer fournisseur, comptabilisée au compte `4421`. Le solde à reverser et le formulaire de reversement (banque ou caisse) figurent sur le même onglet. _Valeurs à faire valider — voir docs/A_VERIFIER.md._
+- **Rétention & archivage** : durée en jours pour les pièces jointes et pour les archives de facturation électronique (0 = conservation illimitée par défaut). La purge est exécutée par le cron et auditée.
+- **Exercices** : liste des exercices, statut ouvert/clôturé, clôture par l'OWNER/ADMIN/ACCOUNTANT. La clôture génère l'écriture de clôture (`CL`) et les à-nouveaux (`AN`) puis verrouille l'exercice (plus aucune validation, écriture ou paiement sur l'année).
 - **E-facturation** : accès à la page dédiée (onglet ou page `/einvoice`) pour l'activation, l'environnement `TEST`/`PRODUCTION`, le nombre maximum de tentatives et le délai de base du backoff.
 - **Membres** : invitation/ajout de membres par e-mail avec rôle (`ADMIN`, `ACCOUNTANT`, `SALES`, `READER`), changement de rôle, retrait.
 
@@ -71,7 +74,7 @@ Onglets disponibles :
 
 Dispose des mêmes droits que le OWNER sur la gestion courante de la société.
 
-> La suppression d'une société n'est pas exposée dans l'interface de la version 1.0.0 ; le droit `company.delete` est réservé au OWNER dans la matrice RBAC pour une évolution ultérieure.
+> La suppression définitive d'une société est réservée au OWNER (Paramètres → Société, zone dangereuse) : confirmation par le nom exact de la société, audit plateforme et suppression des données et fichiers. Cette action est irréversible.
 
 - Gère la société, les paramètres, les membres, les tiers, produits, documents, paiements, TVA, comptabilité, e-facturation et l'audit.
 - Peut tout consulter et corriger les données de référence (taux, comptes, règles, rubriques, séquences).
@@ -129,4 +132,4 @@ Accès en **lecture seule** à l'ensemble des données de la société : tableau
 
 ## Sauvegarde et restauration
 
-Voir [BACKUP.md](BACKUP.md) pour la sauvegarde PostgreSQL, le volume de stockage et la procédure de restauration.
+Voir [BACKUP.md](BACKUP.md) pour la sauvegarde PostgreSQL, le volume de stockage, le script `scripts/backup.sh` et la procédure de restauration.

@@ -40,6 +40,8 @@ tar czf backup-storage-$(date +%F-%H%M).tar.gz -C "$(dirname "$STORAGE_DIR")" "$
 
 ## Restauration
 
+> Si les sauvegardes sont chiffrées (`.age` / `.gpg`), les déchiffrer au préalable (`age -d -i cle.txt db-....dump.age > db-....dump`, `gpg -d -o db-....dump db-....dump.gpg`) et vérifier les empreintes avec `sha256sum -c SHA256SUMS`.
+
 ### 1. Base de données
 
 ```bash
@@ -88,7 +90,36 @@ Vérifications post-restauration :
 - **Secrets** : sauvegarder séparément et de façon sécurisée `AUTH_SECRET`, `CRON_SECRET`, les identifiants SMTP et les mots de passe de base de données (ne jamais les inclure dans les archives de données).
 - **Cohérence** : éviter les sauvegardes pendant les migrations ; pour un arrêt planifié, arrêter `app` et `scheduler` avant le dump.
 
-## Exemple de script de sauvegarde quotidienne
+## Script fourni : `scripts/backup.sh`
+
+Le dépôt fournit un script testé qui réalise une sauvegarde cohérente (dump PostgreSQL vérifié par `pg_restore -l`, archive du stockage vérifiée, empreintes SHA-256, chiffrement optionnel, purge par ancienneté) :
+
+```bash
+# Stack Docker Compose (mode détecté automatiquement si le service app tourne)
+BACKUP_DIR=./backups scripts/backup.sh
+
+# Chiffrement avec age (ou BACKUP_GPG_RECIPIENT pour gpg)
+BACKUP_DIR=./backups BACKUP_AGE_RECIPIENT=age1... scripts/backup.sh
+
+# Installation locale sans Docker
+BACKUP_MODE=local BACKUP_DIR=./backups \
+  DATABASE_URL="postgresql://macompta:motdepasse@localhost:5432/macompta" \
+  STORAGE_DIR=./storage scripts/backup.sh
+```
+
+Variables principales : `BACKUP_MODE` (`docker`/`local`), `BACKUP_DIR` (défaut `./backups`), `BACKUP_RETENTION_DAYS` (défaut 30, `0` désactive la purge), `PG_SERVICE`/`APP_SERVICE`/`POSTGRES_USER`/`POSTGRES_DB`, `STORAGE_VOLUME` (détecté depuis le montage du conteneur `app`), `BACKUP_AGE_RECIPIENT` ou `BACKUP_GPG_RECIPIENT`, `TAR_IMAGE`.
+
+Sorties : `db-<horodatage>.dump`, `storage-<horodatage>.tar.gz` (suffixés `.age`/`.gpg` si chiffrés) et `SHA256SUMS`. Un verrou (`flock`) empêche deux sauvegardes simultanées.
+
+Planification quotidienne par cron (adapter le chemin et l'utilisateur) :
+
+```cron
+15 2 * * * cd /srv/macompta && BACKUP_DIR=/srv/backups /srv/macompta/scripts/backup.sh >> /var/log/macompta-backup.log 2>&1
+```
+
+> Vérifier le code de sortie, la présence des fichiers du jour et copier les archives hors site. Tester périodiquement une restauration complète dans un environnement isolé.
+
+## Exemple minimal sans le script
 
 ```bash
 #!/usr/bin/env bash

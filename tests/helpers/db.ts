@@ -6,6 +6,9 @@ import type { Role } from '@/lib/rbac';
 export const testPrisma = new PrismaClient();
 
 const TABLES = [
+  'PlatformAuditLog',
+  'RateLimitBucket',
+  'FiscalYear',
   'Notification',
   'Attachment',
   'AuditLog',

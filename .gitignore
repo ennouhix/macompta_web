@@ -15,5 +15,6 @@ storage-test/
 *.tsbuildinfo
 next-env.d.ts
 /prisma/dev.db*
+backups/
 
 prisma-cli/

@@ -134,6 +134,11 @@ enum NotificationType {
   SYSTEM
 }
 
+enum FiscalYearStatus {
+  OPEN
+  CLOSED
+}
+
 // ---------------------------------------------------------------------------
 // Identité & sociétés
 // ---------------------------------------------------------------------------
@@ -197,6 +202,13 @@ model Company {
   einvoiceEnv        EInvoiceEnv     @default(TEST)
   einvoiceMaxAttempts Int            @default(5)
   einvoiceRetryBaseMinutes Int       @default(15)
+  // Retenue à la source sur factures d'achat (désactivée par défaut, valeurs à confirmer — A_VERIFIER.md)
+  withholdingEnabled        Boolean   @default(false)
+  withholdingRateBps        Int       @default(0)
+  withholdingThresholdCents BigInt    @default(0)
+  // Rétention du stockage en jours (0 = illimité / purge désactivée — valeurs légales à confirmer)
+  attachmentRetentionDays   Int       @default(0)
+  archiveRetentionDays      Int       @default(0)
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
@@ -222,6 +234,7 @@ model Company {
   attachments        Attachment[]
   notifications      Notification[]
   reportRubriques    ReportRubrique[]
+  fiscalYears        FiscalYear[]
 }
 
 model Membership {
@@ -355,6 +368,7 @@ model Document {
   totalTtcCents    BigInt         @default(0)
   paidCents        BigInt         @default(0)
   creditedCents    BigInt         @default(0)
+  withholdingCents BigInt         @default(0)
   originalInvoiceId String?
   sourceQuoteId    String?
   validatedAt      DateTime?
@@ -699,4 +713,55 @@ model Notification {
 
   @@unique([companyId, dedupeKey])
   @@index([companyId, userId, readAt])
+}
+
+// ---------------------------------------------------------------------------
+// Clôture d'exercice (verrouillage + à-nouveaux)
+// ---------------------------------------------------------------------------
+
+model FiscalYear {
+  id           String           @id @default(cuid())
+  companyId    String
+  year         Int
+  status       FiscalYearStatus @default(OPEN)
+  closedAt     DateTime?
+  closedById   String?
+  openingEntryId String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, year])
+  @@index([companyId, status])
+}
+
+// ---------------------------------------------------------------------------
+// Tables globales d'infrastructure (hors isolation société)
+// ---------------------------------------------------------------------------
+
+model RateLimitBucket {
+  key       String   @id
+  count     Int      @default(0)
+  resetAt   DateTime
+  updatedAt DateTime @updatedAt
+
+  @@index([resetAt])
+}
+
+model PlatformAuditLog {
+  id         String   @id @default(cuid())
+  companyId  String
+  companyName String
+  userId     String?
+  userEmail  String?
+  action     String
+  entityType String
+  entityId   String
+  summary    String
+  metadata   Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([companyId, createdAt])
+  @@index([createdAt])
 }

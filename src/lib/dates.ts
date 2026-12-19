@@ -68,6 +68,14 @@ export function monthBounds(year: number, month1to12: number): { start: Date; en
   return { start: startOfMonth(year, month1to12), end: endOfMonth(year, month1to12) };
 }
 
+export function startOfYear(year: number): Date {
+  return new Date(Date.UTC(year, 0, 1, DATE_ONLY_HOUR));
+}
+
+export function endOfYear(year: number): Date {
+  return new Date(Date.UTC(year, 11, 31, DATE_ONLY_HOUR));
+}
+
 export function quarterOfMonth(month1to12: number): number {
   return Math.floor((month1to12 - 1) / 3) + 1;
 }

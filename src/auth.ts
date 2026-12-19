@@ -3,6 +3,7 @@ import Credentials from 'next-auth/providers/credentials';
 import { prisma } from '@/lib/db';
 import { verifyPassword } from '@/lib/password';
 import { checkRateLimit, isRateLimited, resetRateLimit } from '@/lib/rate-limit';
+import { logWarn } from '@/lib/logger';
 import { loginSchema } from '@/lib/validation/schemas';
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -30,7 +31,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const forwarded = request.headers.get('x-forwarded-for') ?? '';
         const ip = forwarded.split(',')[0]?.trim() || request.headers.get('x-real-ip') || 'local';
         const key = `login:${ip}:${email}`;
-        if (isRateLimited(key)) {
+        if (await isRateLimited(key)) {
+          logWarn('auth_rate_limited', { email });
           throw new Error('RATE_LIMITED');
         }
         const user = await prisma.user.findUnique({ where: { email } });
@@ -40,15 +42,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             '$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$0000000000000000000000000000000000000000000',
             password,
           );
-          checkRateLimit(key);
+          await checkRateLimit(key);
           return null;
         }
         const valid = await verifyPassword(user.passwordHash, password);
         if (!valid) {
-          checkRateLimit(key);
+          await checkRateLimit(key);
           return null;
         }
-        resetRateLimit(key);
+        await resetRateLimit(key);
         return { id: user.id, email: user.email, name: user.name };
       },
     }),

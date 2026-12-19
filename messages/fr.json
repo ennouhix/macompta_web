@@ -313,7 +313,9 @@
     "invalidTotals": "Les totaux du document sont incohérents.",
     "viewDocument": "Voir le document",
     "backToList": "Retour aux documents",
-    "invoiceOf": "Facture {number}"
+    "invoiceOf": "Facture {number}",
+    "withholding": "Retenue à la source",
+    "netPayable": "Net à payer"
   },
   "payments": {
     "title": "Paiements",
@@ -700,7 +702,73 @@
     "logoTooLarge": "Le logo doit faire moins de 1 Mo.",
     "logoBadType": "Format de logo non supporté (PNG, JPG, WEBP).",
     "noAccess": "Vous n'avez pas les droits pour modifier cette section.",
-    "ribPlaceholder": "24 chiffres"
+    "ribPlaceholder": "24 chiffres",
+    "tabWithholding": "Retenue à la source",
+    "tabRetention": "Rétention & archivage",
+    "tabFiscalYears": "Exercices",
+    "withholdingTitle": "Retenue à la source sur achats",
+    "withholdingHint": "Calculée sur le total HT des factures d'achat au-dessus du seuil, à la validation. Taux et seuil sont paramétrables — valeurs à confirmer (docs/A_VERIFIER.md).",
+    "withholdingEnabled": "Activer la retenue à la source",
+    "withholdingRate": "Taux de retenue (%)",
+    "withholdingThreshold": "Seuil d'application en HT (MAD) — 0 = sans seuil",
+    "withholdingSaved": "Paramètres de retenue enregistrés",
+    "withholdingPayableTitle": "Retenue à reverser",
+    "withholdingPayableBalance": "Solde à reverser",
+    "remitWithholding": "Reverser la retenue",
+    "remitDate": "Date de reversement",
+    "remitAmount": "Montant (MAD)",
+    "remitMethod": "Mode de reversement",
+    "remitMethodBank": "Banque",
+    "remitMethodCash": "Caisse",
+    "remitReference": "Référence (facultatif)",
+    "remitted": "Reversement enregistré",
+    "retentionTitle": "Rétention des pièces jointes et archives",
+    "retentionHint": "Durée en jours avant purge automatique (0 = conservation illimitée). Les durées légales restent à confirmer (docs/A_VERIFIER.md).",
+    "attachmentRetentionDays": "Rétention des pièces jointes (jours)",
+    "archiveRetentionDays": "Rétention des archives e-facture (jours)",
+    "retentionSaved": "Paramètres de rétention enregistrés",
+    "fiscalYearsTitle": "Exercices comptables",
+    "fiscalYearsHint": "La clôture solde les comptes de charges et produits (journal CL) et génère les à-nouveaux (journal AN). Un exercice clôturé est verrouillé : aucune saisie ni validation.",
+    "fiscalYearStatus": "Statut",
+    "fiscalYearOpen": "Ouvert",
+    "fiscalYearClosedStatus": "Clôturé",
+    "fiscalYearClosedAt": "Clôturé le",
+    "closeFiscalYear": "Clôturer l'exercice",
+    "closeFiscalYearConfirm": "Clôturer l'exercice ? Cette action est irréversible et verrouille l'année.",
+    "fiscalYearClosedSuccess": "Exercice clôturé",
+    "noFiscalYears": "Aucun exercice",
+    "legalGuideTitle": "Guide des mentions légales par forme juridique",
+    "legalGuideHint": "Points de contrôle à faire figurer sur vos documents. Aucun texte légal n'est imposé automatiquement : validez le libellé avec votre conseil (docs/A_VERIFIER.md).",
+    "legalGuideChecklist": "Points de contrôle",
+    "legalGuideNote": "Point d'attention",
+    "dangerZoneTitle": "Supprimer la société",
+    "dangerZoneHint": "Suppression définitive de toutes les données de la société (documents, écritures, paiements, stockage). Action réservée au propriétaire, journalisée au niveau plateforme.",
+    "deleteCompanyLabel": "Saisissez le nom exact de la société pour confirmer",
+    "deleteCompany": "Supprimer définitivement la société",
+    "deleteCompanyConfirm": "Confirmer la suppression définitive de cette société ?",
+    "deleteCompanyDone": "Société supprimée",
+    "legalGuide": {
+      "mentions": {
+        "identity": "Dénomination sociale",
+        "legalFormCapital": "Forme juridique et capital social",
+        "address": "Siège social / adresse",
+        "rc": "Numéro RC",
+        "if": "Identifiant fiscal (IF)",
+        "ice": "ICE",
+        "cnss": "Numéro CNSS",
+        "patente": "Numéro de patente",
+        "contact": "Téléphone / email"
+      },
+      "notes": {
+        "sarl": "SARL / SARL AU : vérifiez la mention du capital social et du RC ; complétez les mentions obligatoires selon vos statuts.",
+        "sa": "SA : vérifiez la mention du capital social, du RC et les mentions propres à la société anonyme.",
+        "sas": "SAS : mentionnez la forme, le capital et le RC ; adaptez les mentions aux statuts.",
+        "snc": "SNC : mentionnez la forme, le capital et le RC ; les mentions de solidarité relèvent de vos statuts.",
+        "autoEntrepreneur": "Auto-entrepreneur : indiquez votre identifiant et les mentions prévues par votre statut ; RC/CNSS/patente ne s'appliquent pas nécessairement.",
+        "association": "Association : indiquez la dénomination et les mentions prévues par vos statuts ; RC/patente/CNSS ne s'appliquent pas nécessairement.",
+        "other": "Autre forme : adaptez les mentions à votre forme juridique avec votre conseil."
+      }
+    }
   },
   "audit": {
     "title": "Journal d'audit",
@@ -880,7 +948,12 @@
     "paymentPartnerType": "Le type de tiers ne correspond pas au sens du paiement.",
     "bankAccountUnknown": "Compte bancaire introuvable.",
     "accountUnknown": "Compte comptable introuvable ou inactif.",
-    "taxRequired": "Taxe obligatoire."
+    "taxRequired": "Taxe obligatoire.",
+    "companyNameMismatch": "Le nom saisi ne correspond pas au nom de la société.",
+    "withholdingRateRequired": "Indiquez un taux de retenue supérieur à 0 lorsque la retenue est activée.",
+    "withholdingExceedsBalance": "Le montant dépasse la retenue à la source à reverser.",
+    "ifFormat": "L'IF doit comporter 6 à 10 chiffres.",
+    "cnssFormat": "Le numéro CNSS doit comporter 5 à 15 chiffres."
   },
   "errors": {
     "unauthorized": "Session expirée ou non authentifiée. Veuillez vous reconnecter.",
@@ -927,7 +1000,11 @@
     "rateLimited": "Trop de tentatives. Réessayez plus tard.",
     "invalidCredentials": "Email ou mot de passe incorrect.",
     "invalidResetToken": "Lien de réinitialisation invalide ou expiré.",
-    "notAllowed": "Action non autorisée."
+    "notAllowed": "Action non autorisée.",
+    "fiscalYearClosed": "Exercice clôturé : aucune écriture ni validation n'est possible sur cette année.",
+    "fiscalYearNotClosable": "Impossible de clôturer un exercice futur.",
+    "fiscalYearAlreadyClosed": "Cet exercice est déjà clôturé.",
+    "fiscalYearOrder": "Clôturez les exercices dans l'ordre chronologique."
   },
   "warnings": {
     "duplicateIce": "ICE en doublon : déjà utilisé par « {name} ». Vérifiez avant de continuer.",
@@ -1013,6 +1090,8 @@
     "journalPurchases": "JOURNAL DES ACHATS",
     "internalReportNote": "Rapport interne généré par MaCompta Web — ne constitue pas une déclaration officielle.",
     "creditNoteShort": "Avoir",
-    "invoiceShort": "Facture"
+    "invoiceShort": "Facture",
+    "withholding": "Retenue à la source",
+    "netPayable": "Net à payer"
   }
 }

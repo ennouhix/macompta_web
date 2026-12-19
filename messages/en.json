@@ -313,7 +313,9 @@
     "invalidTotals": "Document totals are inconsistent.",
     "viewDocument": "View document",
     "backToList": "Back to documents",
-    "invoiceOf": "Invoice {number}"
+    "invoiceOf": "Invoice {number}",
+    "withholding": "Withholding tax",
+    "netPayable": "Net payable"
   },
   "payments": {
     "title": "Payments",
@@ -700,7 +702,73 @@
     "logoTooLarge": "The logo must be under 1 MB.",
     "logoBadType": "Unsupported logo format (PNG, JPG, WEBP).",
     "noAccess": "You do not have permission to edit this section.",
-    "ribPlaceholder": "24 digits"
+    "ribPlaceholder": "24 digits",
+    "tabWithholding": "Withholding tax",
+    "tabRetention": "Retention & archiving",
+    "tabFiscalYears": "Fiscal years",
+    "withholdingTitle": "Withholding tax on purchases",
+    "withholdingHint": "Calculated on the net total of purchase invoices above the threshold, at validation. Rate and threshold are configurable — values to be confirmed (docs/A_VERIFIER.md).",
+    "withholdingEnabled": "Enable withholding tax",
+    "withholdingRate": "Withholding rate (%)",
+    "withholdingThreshold": "Application threshold on net amount (MAD) — 0 = no threshold",
+    "withholdingSaved": "Withholding settings saved",
+    "withholdingPayableTitle": "Withholding to remit",
+    "withholdingPayableBalance": "Balance to remit",
+    "remitWithholding": "Remit withholding",
+    "remitDate": "Remittance date",
+    "remitAmount": "Amount (MAD)",
+    "remitMethod": "Remittance method",
+    "remitMethodBank": "Bank",
+    "remitMethodCash": "Cash",
+    "remitReference": "Reference (optional)",
+    "remitted": "Remittance recorded",
+    "retentionTitle": "Attachment and archive retention",
+    "retentionHint": "Number of days before automatic purge (0 = unlimited retention). Statutory periods are still to be confirmed (docs/A_VERIFIER.md).",
+    "attachmentRetentionDays": "Attachment retention (days)",
+    "archiveRetentionDays": "E-invoice archive retention (days)",
+    "retentionSaved": "Retention settings saved",
+    "fiscalYearsTitle": "Fiscal years",
+    "fiscalYearsHint": "Closing zeroes out income and expense accounts (CL journal) and generates opening balances (AN journal). A closed fiscal year is locked: no entries or validation.",
+    "fiscalYearStatus": "Status",
+    "fiscalYearOpen": "Open",
+    "fiscalYearClosedStatus": "Closed",
+    "fiscalYearClosedAt": "Closed on",
+    "closeFiscalYear": "Close fiscal year",
+    "closeFiscalYearConfirm": "Close the fiscal year? This action is irreversible and locks the year.",
+    "fiscalYearClosedSuccess": "Fiscal year closed",
+    "noFiscalYears": "No fiscal years",
+    "legalGuideTitle": "Legal mentions guide by legal form",
+    "legalGuideHint": "Checklist of items to show on your documents. No statutory wording is imposed automatically: validate the wording with your advisor (docs/A_VERIFIER.md).",
+    "legalGuideChecklist": "Checklist",
+    "legalGuideNote": "Point of attention",
+    "dangerZoneTitle": "Delete company",
+    "dangerZoneHint": "Permanent deletion of all company data (documents, entries, payments, storage). Owner-only action, logged at platform level.",
+    "deleteCompanyLabel": "Enter the exact company name to confirm",
+    "deleteCompany": "Permanently delete company",
+    "deleteCompanyConfirm": "Confirm permanent deletion of this company?",
+    "deleteCompanyDone": "Company deleted",
+    "legalGuide": {
+      "mentions": {
+        "identity": "Company name",
+        "legalFormCapital": "Legal form and share capital",
+        "address": "Registered office / address",
+        "rc": "RC number",
+        "if": "Tax identifier (IF)",
+        "ice": "ICE",
+        "cnss": "CNSS number",
+        "patente": "Patente number",
+        "contact": "Phone / email"
+      },
+      "notes": {
+        "sarl": "SARL / SARL AU: check the share capital and RC mentions; complete the mandatory mentions according to your articles of association.",
+        "sa": "SA: check the share capital, RC and mentions specific to public limited companies.",
+        "sas": "SAS: state the legal form, share capital and RC; adapt the mentions to your articles of association.",
+        "snc": "SNC: state the legal form, share capital and RC; joint-liability mentions depend on your articles of association.",
+        "autoEntrepreneur": "Auto-entrepreneur: show your identifier and the mentions required by your status; RC/CNSS/patente do not necessarily apply.",
+        "association": "Association: show the name and the mentions required by your articles; RC/patente/CNSS do not necessarily apply.",
+        "other": "Other form: adapt the mentions to your legal form with your advisor."
+      }
+    }
   },
   "audit": {
     "title": "Audit log",
@@ -880,7 +948,12 @@
     "paymentPartnerType": "Partner type does not match the payment direction.",
     "bankAccountUnknown": "Bank account not found.",
     "accountUnknown": "Ledger account not found or inactive.",
-    "taxRequired": "Tax is required."
+    "taxRequired": "Tax is required.",
+    "companyNameMismatch": "The entered name does not match the company name.",
+    "withholdingRateRequired": "Enter a withholding rate greater than 0 when withholding is enabled.",
+    "withholdingExceedsBalance": "The amount exceeds the withholding tax payable.",
+    "ifFormat": "The IF must contain 6 to 10 digits.",
+    "cnssFormat": "The CNSS number must contain 5 to 15 digits."
   },
   "errors": {
     "unauthorized": "Session expired or not signed in. Please sign in again.",
@@ -927,7 +1000,11 @@
     "rateLimited": "Too many attempts. Try again later.",
     "invalidCredentials": "Incorrect email or password.",
     "invalidResetToken": "Invalid or expired reset link.",
-    "notAllowed": "Action not allowed."
+    "notAllowed": "Action not allowed.",
+    "fiscalYearClosed": "Closed fiscal year: no entries or validation are allowed for this year.",
+    "fiscalYearNotClosable": "A future fiscal year cannot be closed.",
+    "fiscalYearAlreadyClosed": "This fiscal year is already closed.",
+    "fiscalYearOrder": "Close fiscal years in chronological order."
   },
   "warnings": {
     "duplicateIce": "Duplicate ICE: already used by “{name}”. Please check before continuing.",
@@ -1013,6 +1090,8 @@
     "journalPurchases": "PURCHASES JOURNAL",
     "internalReportNote": "Internal report generated by MaCompta Web — not an official return.",
     "creditNoteShort": "Credit note",
-    "invoiceShort": "Invoice"
+    "invoiceShort": "Invoice",
+    "withholding": "Withholding tax",
+    "netPayable": "Net payable"
   }
 }

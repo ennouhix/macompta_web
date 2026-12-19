@@ -4,6 +4,7 @@ import { forCompany } from '@/lib/tenant';
 import { AppError, Errors } from '@/lib/errors';
 import { sumCents, toCents } from '@/lib/money';
 import { fiscalYearOf } from '@/lib/dates';
+import { assertFiscalYearOpen } from '@/lib/fiscal';
 import { JOURNAL_CODES, type AccountingRuleKey } from '@/lib/defaults';
 
 export type Db = TenantDb;
@@ -63,6 +64,7 @@ export async function postEntry(db: Db, companyId: string, input: PostEntryInput
   }
   const fiscalYear = fiscalYearOf(input.date);
   if (!lines.every((l) => l.accountCode)) throw new AppError('errors.accountingRuleMissing');
+  await assertFiscalYearOpen(db, fiscalYear);
 
   const seq = await db.journalSequence.upsert({
     where: { companyId_journalCode_fiscalYear: { companyId, journalCode: input.journalCode, fiscalYear } },
@@ -122,6 +124,7 @@ export interface PostableDocument {
   totalHtCents: number;
   totalVatCents: number;
   totalTtcCents: number;
+  withholdingCents?: number;
   originalInvoiceNumber?: string | null;
 }
 
@@ -213,6 +216,11 @@ export async function postDocumentEntry(
   } else if (doc.type === 'PURCHASE_INVOICE') {
     const expenseHt = sumCents(lines.filter((l) => !l.isAsset).map((l) => l.lineSubtotalCents));
     const assetHt = sumCents(lines.filter((l) => l.isAsset).map((l) => l.lineSubtotalCents));
+    const withholdingCents = Math.max(
+      0,
+      Math.min(doc.withholdingCents ?? 0, doc.totalTtcCents, doc.totalHtCents),
+    );
+    const supplierPayableCents = doc.totalTtcCents - withholdingCents;
     const entries: EntryLineInput[] = [
       {
         accountCode: rule(rules, 'PURCHASE_EXPENSE'),
@@ -242,8 +250,18 @@ export async function postDocumentEntry(
         accountCode: rule(rules, 'SUPPLIER_PAYABLE'),
         label: `Fournisseur ${partnerName} — facture ${ref}`,
         debitCents: 0,
-        creditCents: doc.totalTtcCents,
+        creditCents: supplierPayableCents,
       },
+      ...(withholdingCents > 0
+        ? [
+            {
+              accountCode: rule(rules, 'WITHHOLDING_PAYABLE'),
+              label: `Retenue à la source — facture ${ref} — ${partnerName}`,
+              debitCents: 0,
+              creditCents: withholdingCents,
+            },
+          ]
+        : []),
     ];
     await postEntry(db, companyId, {
       journalCode: JOURNAL_CODES.PURCHASES,
@@ -491,8 +509,19 @@ export interface LedgerAccount {
 
 export async function getLedger(companyId: string, query: LedgerQuery = {}): Promise<LedgerAccount[]> {
   const db = forCompany(companyId);
+  // Les à-nouveaux les plus récents avant la borne servent de point de départ des soldes.
+  const bound = query.from ?? query.to ?? null;
+  const latestOpening = await db.journalEntry.findFirst({
+    where: {
+      journalCode: JOURNAL_CODES.OPENING,
+      ...(bound ? { date: { lte: bound } } : {}),
+    },
+    orderBy: { date: 'desc' },
+    select: { date: true },
+  });
+  const lineStart = query.from ?? latestOpening?.date ?? null;
   const dateFilter: Prisma.DateTimeFilter = {};
-  if (query.from) dateFilter.gte = query.from;
+  if (lineStart) dateFilter.gte = lineStart;
   if (query.to) dateFilter.lte = query.to;
   const whereLine: Prisma.JournalLineWhereInput = {
     ...(query.accountCode ? { accountCode: query.accountCode } : {}),
@@ -503,13 +532,15 @@ export async function getLedger(companyId: string, query: LedgerQuery = {}): Pro
     include: { entry: { select: { id: true, number: true, journalCode: true, date: true } } },
     orderBy: [{ entry: { date: 'asc' } }, { entry: { number: 'asc' } }, { id: 'asc' }],
   });
-  // Soldes d'ouverture (écritures antérieures à `from`)
+  // Soldes d'ouverture : écritures antérieures à `from`, depuis les derniers à-nouveaux.
   const openingMap = new Map<string, { d: number; c: number }>();
   if (query.from) {
+    const openingDateFilter: Prisma.DateTimeFilter = { lt: query.from };
+    if (latestOpening) openingDateFilter.gte = latestOpening.date;
     const opening = await db.journalLine.findMany({
       where: {
         ...(query.accountCode ? { accountCode: query.accountCode } : {}),
-        entry: { date: { lt: query.from } },
+        entry: { date: openingDateFilter },
       },
       select: { accountCode: true, debitCents: true, creditCents: true },
     });

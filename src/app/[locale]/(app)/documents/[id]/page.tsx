@@ -429,6 +429,22 @@ export default async function DocumentDetailPage({
                   {formatCents(doc.totalTtcCents, locale)}
                 </span>
               </div>
+              {doc.withholdingCents > 0 ? (
+                <>
+                  <div className="flex justify-between text-xs">
+                    <span>{t('withholding')}</span>
+                    <span className="tabular-nums" data-testid="document-withholding">
+                      -{formatCents(doc.withholdingCents, locale)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t pt-1.5 font-bold">
+                    <span>{t('netPayable')}</span>
+                    <span className="tabular-nums" data-testid="document-net-payable">
+                      {formatCents(doc.netPayableCents, locale)}
+                    </span>
+                  </div>
+                </>
+              ) : null}
               {doc.type === 'INVOICE' || doc.type === 'PURCHASE_INVOICE' ? (
                 <>
                   <div className="mt-3 flex justify-between border-t pt-2 text-xs">

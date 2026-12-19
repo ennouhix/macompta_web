@@ -8,6 +8,7 @@ import { writeAudit } from '@/lib/audit';
 import {
   computeDocumentTotals,
   computeLineAmounts,
+  computeWithholdingCents,
   percentToBps,
   parseQuantityToMilli,
   parseAmountToCents,
@@ -17,6 +18,7 @@ import {
 } from '@/lib/money';
 import { addDays, fiscalYearOf, formatDateOnly, parseDateOnly, todayDateOnly } from '@/lib/dates';
 import { DEFAULT_PREFIXES } from '@/lib/defaults';
+import { assertFiscalYearOpen } from '@/lib/fiscal';
 import { documentInputSchema, zodFieldErrors, type DocumentInput } from '@/lib/validation/schemas';
 import { parseSchema } from '@/lib/validation/parse';
 import { postDocumentEntry } from '@/lib/services/accounting';
@@ -62,6 +64,23 @@ export interface BuiltLine {
 
 async function loadCompany(companyId: string) {
   return prisma.company.findUniqueOrThrow({ where: { id: companyId } });
+}
+
+function computeWithholdingFor(
+  company: {
+    withholdingEnabled: boolean;
+    withholdingRateBps: number;
+    withholdingThresholdCents: bigint | number;
+  },
+  type: DocumentType,
+  totalHtCents: number,
+): number {
+  if (type !== 'PURCHASE_INVOICE' || !company.withholdingEnabled) return 0;
+  return computeWithholdingCents(
+    totalHtCents,
+    company.withholdingRateBps,
+    Number(company.withholdingThresholdCents),
+  );
 }
 
 async function buildLines(
@@ -220,6 +239,10 @@ export async function createDocument(ctx: TenantContext, rawInput: unknown): Pro
   );
   const { lines, totals } = await buildLines(db, ctx.companyId, data.type, data.lines);
   const issueDate = parseDateOnly(data.issueDate);
+  const fiscalYear = fiscalYearOf(issueDate);
+  await assertFiscalYearOpen(db, fiscalYear);
+  const company = await loadCompany(ctx.companyId);
+  const withholdingCents = computeWithholdingFor(company, data.type, totals.totalHtCents);
   const dueDate = await resolveDueDate(
     db,
     ctx.companyId,
@@ -233,7 +256,7 @@ export async function createDocument(ctx: TenantContext, rawInput: unknown): Pro
       companyId: ctx.companyId,
       type: data.type,
       status: 'DRAFT',
-      fiscalYear: fiscalYearOf(issueDate),
+      fiscalYear,
       issueDate,
       dueDate,
       partnerId: partner.id,
@@ -246,6 +269,7 @@ export async function createDocument(ctx: TenantContext, rawInput: unknown): Pro
       totalHtCents: totals.totalHtCents,
       totalVatCents: totals.totalVatCents,
       totalTtcCents: totals.totalTtcCents,
+      withholdingCents,
       createdById: ctx.userId,
       lines: {
         create: lines.map((l) => ({
@@ -301,6 +325,10 @@ export async function updateDocument(ctx: TenantContext, id: string, rawInput: u
     );
     const { lines, totals } = await buildLines(tdb, ctx.companyId, data.type, data.lines);
     const issueDate = parseDateOnly(data.issueDate);
+    const fiscalYear = fiscalYearOf(issueDate);
+    await assertFiscalYearOpen(tdb, fiscalYear);
+    const company = await tx.company.findUniqueOrThrow({ where: { id: ctx.companyId } });
+    const withholdingCents = computeWithholdingFor(company, data.type, totals.totalHtCents);
     const dueDate = await resolveDueDate(
       tdb,
       ctx.companyId,
@@ -313,7 +341,7 @@ export async function updateDocument(ctx: TenantContext, id: string, rawInput: u
     await tx.document.update({
       where: { id },
       data: {
-        fiscalYear: fiscalYearOf(issueDate),
+        fiscalYear,
         issueDate,
         dueDate,
         partnerId: partner.id,
@@ -326,6 +354,7 @@ export async function updateDocument(ctx: TenantContext, id: string, rawInput: u
         totalHtCents: totals.totalHtCents,
         totalVatCents: totals.totalVatCents,
         totalTtcCents: totals.totalTtcCents,
+        withholdingCents,
         lines: {
           create: lines.map((l) => ({
             companyId: ctx.companyId,
@@ -398,7 +427,7 @@ export async function recomputeDocumentStatus(db: TenantDb, documentId: string):
   const doc = await db.document.findFirst({ where: { id: documentId } });
   if (!doc) throw Errors.notFound();
   const next = computeInvoiceStatus(
-    toCents(doc.totalTtcCents),
+    toCents(doc.totalTtcCents) - toCents(doc.withholdingCents),
     toCents(doc.paidCents),
     toCents(doc.creditedCents),
     doc.status,
@@ -425,10 +454,12 @@ export async function validateDocument(
       });
       if (!doc) throw Errors.notFound();
       if (doc.status !== 'DRAFT') throw new AppError('errors.documentNotDraft');
+      await assertFiscalYearOpen(tdb, doc.fiscalYear);
       if (!doc.partner || doc.partner.type !== expectedPartnerType(doc.type)) {
         throw new AppError('errors.partnerTypeMismatch');
       }
       const company = await loadCompany(ctx.companyId);
+      const withholdingCents = computeWithholdingFor(company, doc.type, toCents(doc.totalHtCents));
       if (doc.type === 'INVOICE' && company.requireClientIce && !doc.partner.ice) {
         throw new AppError('errors.clientIceRequired');
       }
@@ -460,7 +491,7 @@ export async function validateDocument(
       const now = new Date();
       await tx.document.update({
         where: { id },
-        data: { status: 'VALIDATED', number, validatedAt: now, validatedById: ctx.userId },
+        data: { status: 'VALIDATED', number, validatedAt: now, validatedById: ctx.userId, withholdingCents },
       });
 
       if (doc.type === 'CREDIT_NOTE' && doc.originalInvoice) {
@@ -486,6 +517,7 @@ export async function validateDocument(
           totalHtCents: toCents(doc.totalHtCents),
           totalVatCents: toCents(doc.totalVatCents),
           totalTtcCents: toCents(doc.totalTtcCents),
+          withholdingCents,
           originalInvoiceNumber: doc.originalInvoice?.number ?? null,
         },
         doc.lines.map((l) => ({
@@ -534,6 +566,7 @@ export async function validateDocument(
           partnerId: doc.partnerId,
           totalTtcCents: toCents(doc.totalTtcCents),
           totalVatCents: toCents(doc.totalVatCents),
+          withholdingCents,
         },
       });
       return { id: doc.id, number };
@@ -581,6 +614,7 @@ export async function convertQuoteToInvoice(ctx: TenantContext, quoteId: string)
     if (existing) throw new AppError('errors.quoteAlreadyConverted');
     const company = await loadCompany(ctx.companyId);
     const issueDate = todayDateOnly();
+    await assertFiscalYearOpen(tdb, fiscalYearOf(issueDate));
     const days = quote.partner.paymentTermsDays ?? company.paymentTermsDays;
     const invoice = await tx.document.create({
       data: {
@@ -658,6 +692,7 @@ export async function createCreditNoteFromInvoice(
     const remaining = toCents(invoice.totalTtcCents) - toCents(invoice.creditedCents);
     if (remaining <= 0) throw new AppError('errors.invoiceFullyCredited');
     const issueDate = todayDateOnly();
+    await assertFiscalYearOpen(tdb, fiscalYearOf(issueDate));
     const note = await tx.document.create({
       data: {
         companyId: ctx.companyId,
@@ -774,9 +809,14 @@ export async function listDocuments(companyId: string, query: DocumentListQuery 
       totalHtCents: toCents(d.totalHtCents),
       totalVatCents: toCents(d.totalVatCents),
       totalTtcCents: toCents(d.totalTtcCents),
+      withholdingCents: toCents(d.withholdingCents),
       paidCents: toCents(d.paidCents),
       creditedCents: toCents(d.creditedCents),
-      balanceDueCents: toCents(d.totalTtcCents) - toCents(d.paidCents) - toCents(d.creditedCents),
+      balanceDueCents:
+        toCents(d.totalTtcCents) -
+        toCents(d.withholdingCents) -
+        toCents(d.paidCents) -
+        toCents(d.creditedCents),
       currency: d.currency,
     })),
     total,
@@ -833,9 +873,15 @@ export async function getDocument(companyId: string, id: string) {
     totalHtCents: toCents(doc.totalHtCents),
     totalVatCents: toCents(doc.totalVatCents),
     totalTtcCents: toCents(doc.totalTtcCents),
+    withholdingCents: toCents(doc.withholdingCents),
+    netPayableCents: toCents(doc.totalTtcCents) - toCents(doc.withholdingCents),
     paidCents: toCents(doc.paidCents),
     creditedCents: toCents(doc.creditedCents),
-    balanceDueCents: toCents(doc.totalTtcCents) - toCents(doc.paidCents) - toCents(doc.creditedCents),
+    balanceDueCents:
+      toCents(doc.totalTtcCents) -
+      toCents(doc.withholdingCents) -
+      toCents(doc.paidCents) -
+      toCents(doc.creditedCents),
     originalInvoiceId: doc.originalInvoiceId,
     originalInvoice: doc.originalInvoice,
     creditNotes: doc.creditNotes.map((c) => ({

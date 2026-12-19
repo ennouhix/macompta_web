@@ -16,6 +16,10 @@ import {
   updateCompanyAction,
   updateCompanySettingsAction,
   updateEInvoiceSettingsAction,
+  updateWithholdingSettingsAction,
+  updateRetentionSettingsAction,
+  closeFiscalYearAction,
+  deleteCompanyAction,
   createTaxAction,
   updateTaxAction,
   setDefaultTaxAction,
@@ -42,8 +46,13 @@ import {
   EmptyState,
   Field,
 } from '@/components/ui';
-import { centsToDecimalString, bpsToPercentInput } from '@/lib/money';
+import { centsToDecimalString, bpsToPercentInput, formatCents } from '@/lib/money';
+import { formatDisplayDate, todayInCasablanca } from '@/lib/dates';
 import { sp, type SearchParams } from '@/lib/search-params';
+import { listFiscalYears } from '@/lib/services/fiscalYears';
+import { getWithholdingPayableCents } from '@/lib/services/payments';
+import { legalMentionsChecklist } from '@/lib/legal-mentions';
+import { remitWithholdingAction } from '@/app/actions/payments';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,6 +65,9 @@ const TABS = [
   'rules',
   'rubriques',
   'thresholds',
+  'withholding',
+  'retention',
+  'fiscalYears',
   'einvoice',
   'members',
 ] as const;
@@ -70,6 +82,9 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   rules: 'tabRules',
   rubriques: 'tabRubriques',
   thresholds: 'tabThresholds',
+  withholding: 'tabWithholding',
+  retention: 'tabRetention',
+  fiscalYears: 'tabFiscalYears',
   einvoice: 'tabEinvoice',
   members: 'tabMembers',
 };
@@ -87,6 +102,7 @@ export default async function SettingsPage({
   const qs = await searchParams;
   setRequestLocale(locale);
   const t = await getTranslations('settings');
+  const tRoot = await getTranslations();
   const tc = await getTranslations('common');
   const te = await getTranslations('enums');
   const ti = await getTranslations('einvoice');
@@ -100,6 +116,8 @@ export default async function SettingsPage({
   const canAccounting = can(tenant.role, 'accounting.write');
   const canEinvoice = can(tenant.role, 'einvoice.manage');
   const canMembers = can(tenant.role, 'members.manage');
+  const canPay = can(tenant.role, 'payments.write');
+  const canDeleteCompany = can(tenant.role, 'company.delete');
 
   const tabAllowed: Record<SettingsTab, boolean> = {
     company: canCompany,
@@ -110,6 +128,9 @@ export default async function SettingsPage({
     rules: canAccounting,
     rubriques: canTax,
     thresholds: canCompany,
+    withholding: canCompany || canPay,
+    retention: canCompany,
+    fiscalYears: canAccounting,
     einvoice: canEinvoice,
     members: canMembers,
   };
@@ -127,196 +148,257 @@ export default async function SettingsPage({
   if (!tabAllowed[tab]) {
     content = noAccess;
   } else if (tab === 'company') {
+    const legalGuide = legalMentionsChecklist(company.legalForm);
     content = (
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('companyTitle')}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ActionForm
-            action={updateCompanyAction}
-            submitLabel="settings.saveCompany"
-            successMessage="settings.companySaved"
-            data-testid="company-form"
-          >
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <Field label={tc('name')} htmlFor="co-name" className="sm:col-span-2">
-                <input
-                  id="co-name"
-                  name="name"
-                  className="input"
-                  defaultValue={company.name}
-                  required
-                  minLength={2}
-                  maxLength={200}
-                />
-              </Field>
-              <Field label={t('legalForm')} htmlFor="co-legal">
-                <select id="co-legal" name="legalForm" className="select" defaultValue={company.legalForm}>
-                  {LEGAL_FORMS.map((f) => (
-                    <option key={f} value={f}>
-                      {f}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label={t('capital')} htmlFor="co-capital">
-                <input
-                  id="co-capital"
-                  name="capital"
-                  className="input"
-                  inputMode="decimal"
-                  defaultValue={centsToDecimalString(company.capitalCents)}
-                  required
-                />
-              </Field>
-              <Field label={t('ice')} htmlFor="co-ice">
-                <input
-                  id="co-ice"
-                  name="ice"
-                  className="input"
-                  inputMode="numeric"
-                  maxLength={15}
-                  defaultValue={company.ice ?? ''}
-                  required
-                  placeholder="123456789012345"
-                />
-              </Field>
-              <Field label={t('if')} htmlFor="co-if">
-                <input
-                  id="co-if"
-                  name="ifNumber"
-                  className="input"
-                  inputMode="numeric"
-                  maxLength={10}
-                  defaultValue={company.ifNumber ?? ''}
-                />
-              </Field>
-              <Field label={t('rc')} htmlFor="co-rc">
-                <input
-                  id="co-rc"
-                  name="rc"
-                  className="input"
-                  maxLength={30}
-                  defaultValue={company.rc ?? ''}
-                />
-              </Field>
-              <Field label={t('patente')} htmlFor="co-patente">
-                <input
-                  id="co-patente"
-                  name="patente"
-                  className="input"
-                  maxLength={30}
-                  defaultValue={company.patente ?? ''}
-                />
-              </Field>
-              <Field label={t('cnss')} htmlFor="co-cnss">
-                <input
-                  id="co-cnss"
-                  name="cnss"
-                  className="input"
-                  inputMode="numeric"
-                  maxLength={15}
-                  defaultValue={company.cnss ?? ''}
-                />
-              </Field>
-              <Field label={t('city')} htmlFor="co-city">
-                <input
-                  id="co-city"
-                  name="city"
-                  className="input"
-                  maxLength={80}
-                  defaultValue={company.city ?? ''}
-                />
-              </Field>
-              <Field label={t('address')} htmlFor="co-address" className="sm:col-span-2">
-                <input
-                  id="co-address"
-                  name="address"
-                  className="input"
-                  maxLength={300}
-                  defaultValue={company.address ?? ''}
-                />
-              </Field>
-              <Field label={t('phone')} htmlFor="co-phone">
-                <input
-                  id="co-phone"
-                  name="phone"
-                  className="input"
-                  maxLength={30}
-                  defaultValue={company.phone ?? ''}
-                />
-              </Field>
-              <Field label={t('email')} htmlFor="co-email">
-                <input
-                  id="co-email"
-                  name="email"
-                  type="email"
-                  className="input"
-                  maxLength={200}
-                  defaultValue={company.email ?? ''}
-                />
-              </Field>
-              <Field label={t('vatRegime')} htmlFor="co-vat">
-                <select id="co-vat" name="vatRegime" className="select" defaultValue={company.vatRegime}>
-                  <option value="DEBITS">{te('vatRegime.DEBITS')}</option>
-                  <option value="ENCAISSEMENTS">{te('vatRegime.ENCAISSEMENTS')}</option>
-                </select>
-              </Field>
-              <Field label={t('paymentTermsDays')} htmlFor="co-terms">
-                <input
-                  id="co-terms"
-                  name="paymentTermsDays"
-                  type="number"
-                  min={0}
-                  max={365}
-                  className="input"
-                  defaultValue={company.paymentTermsDays}
-                />
-              </Field>
-              <Field label={t('latePenaltyRate')} htmlFor="co-late">
-                <input
-                  id="co-late"
-                  name="latePenaltyRate"
-                  className="input"
-                  inputMode="decimal"
-                  defaultValue={
-                    company.latePenaltyRateBps > 0 ? bpsToPercentInput(company.latePenaltyRateBps) : ''
-                  }
-                  placeholder="0"
-                />
-              </Field>
-              <Field
-                label={t('legalMentions')}
-                htmlFor="co-legal-mentions"
-                className="sm:col-span-2 lg:col-span-3"
-              >
-                <textarea
-                  id="co-legal-mentions"
-                  name="legalMentions"
-                  className="textarea"
-                  rows={3}
-                  maxLength={1000}
-                  defaultValue={company.legalMentions ?? ''}
-                />
-              </Field>
-              <Field
-                label={t('invoiceFooterNote')}
-                htmlFor="co-footer"
-                className="sm:col-span-2 lg:col-span-3"
-              >
-                <input
-                  id="co-footer"
-                  name="invoiceFooterNote"
-                  className="input"
-                  maxLength={500}
-                  defaultValue={company.invoiceFooterNote ?? ''}
-                />
-              </Field>
+      <div className="space-y-6">
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('companyTitle')}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ActionForm
+              action={updateCompanyAction}
+              submitLabel="settings.saveCompany"
+              successMessage="settings.companySaved"
+              data-testid="company-form"
+            >
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <Field label={tc('name')} htmlFor="co-name" className="sm:col-span-2">
+                  <input
+                    id="co-name"
+                    name="name"
+                    className="input"
+                    defaultValue={company.name}
+                    required
+                    minLength={2}
+                    maxLength={200}
+                  />
+                </Field>
+                <Field label={t('legalForm')} htmlFor="co-legal">
+                  <select id="co-legal" name="legalForm" className="select" defaultValue={company.legalForm}>
+                    {LEGAL_FORMS.map((f) => (
+                      <option key={f} value={f}>
+                        {f}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={t('capital')} htmlFor="co-capital">
+                  <input
+                    id="co-capital"
+                    name="capital"
+                    className="input"
+                    inputMode="decimal"
+                    defaultValue={centsToDecimalString(company.capitalCents)}
+                    required
+                  />
+                </Field>
+                <Field label={t('ice')} htmlFor="co-ice">
+                  <input
+                    id="co-ice"
+                    name="ice"
+                    className="input"
+                    inputMode="numeric"
+                    maxLength={15}
+                    defaultValue={company.ice ?? ''}
+                    required
+                    placeholder="123456789012345"
+                  />
+                </Field>
+                <Field label={t('if')} htmlFor="co-if">
+                  <input
+                    id="co-if"
+                    name="ifNumber"
+                    className="input"
+                    inputMode="numeric"
+                    maxLength={10}
+                    defaultValue={company.ifNumber ?? ''}
+                  />
+                </Field>
+                <Field label={t('rc')} htmlFor="co-rc">
+                  <input
+                    id="co-rc"
+                    name="rc"
+                    className="input"
+                    maxLength={30}
+                    defaultValue={company.rc ?? ''}
+                  />
+                </Field>
+                <Field label={t('patente')} htmlFor="co-patente">
+                  <input
+                    id="co-patente"
+                    name="patente"
+                    className="input"
+                    maxLength={30}
+                    defaultValue={company.patente ?? ''}
+                  />
+                </Field>
+                <Field label={t('cnss')} htmlFor="co-cnss">
+                  <input
+                    id="co-cnss"
+                    name="cnss"
+                    className="input"
+                    inputMode="numeric"
+                    maxLength={15}
+                    defaultValue={company.cnss ?? ''}
+                  />
+                </Field>
+                <Field label={t('city')} htmlFor="co-city">
+                  <input
+                    id="co-city"
+                    name="city"
+                    className="input"
+                    maxLength={80}
+                    defaultValue={company.city ?? ''}
+                  />
+                </Field>
+                <Field label={t('address')} htmlFor="co-address" className="sm:col-span-2">
+                  <input
+                    id="co-address"
+                    name="address"
+                    className="input"
+                    maxLength={300}
+                    defaultValue={company.address ?? ''}
+                  />
+                </Field>
+                <Field label={t('phone')} htmlFor="co-phone">
+                  <input
+                    id="co-phone"
+                    name="phone"
+                    className="input"
+                    maxLength={30}
+                    defaultValue={company.phone ?? ''}
+                  />
+                </Field>
+                <Field label={t('email')} htmlFor="co-email">
+                  <input
+                    id="co-email"
+                    name="email"
+                    type="email"
+                    className="input"
+                    maxLength={200}
+                    defaultValue={company.email ?? ''}
+                  />
+                </Field>
+                <Field label={t('vatRegime')} htmlFor="co-vat">
+                  <select id="co-vat" name="vatRegime" className="select" defaultValue={company.vatRegime}>
+                    <option value="DEBITS">{te('vatRegime.DEBITS')}</option>
+                    <option value="ENCAISSEMENTS">{te('vatRegime.ENCAISSEMENTS')}</option>
+                  </select>
+                </Field>
+                <Field label={t('paymentTermsDays')} htmlFor="co-terms">
+                  <input
+                    id="co-terms"
+                    name="paymentTermsDays"
+                    type="number"
+                    min={0}
+                    max={365}
+                    className="input"
+                    defaultValue={company.paymentTermsDays}
+                  />
+                </Field>
+                <Field label={t('latePenaltyRate')} htmlFor="co-late">
+                  <input
+                    id="co-late"
+                    name="latePenaltyRate"
+                    className="input"
+                    inputMode="decimal"
+                    defaultValue={
+                      company.latePenaltyRateBps > 0 ? bpsToPercentInput(company.latePenaltyRateBps) : ''
+                    }
+                    placeholder="0"
+                  />
+                </Field>
+                <Field
+                  label={t('legalMentions')}
+                  htmlFor="co-legal-mentions"
+                  className="sm:col-span-2 lg:col-span-3"
+                >
+                  <textarea
+                    id="co-legal-mentions"
+                    name="legalMentions"
+                    className="textarea"
+                    rows={3}
+                    maxLength={1000}
+                    defaultValue={company.legalMentions ?? ''}
+                  />
+                </Field>
+                <Field
+                  label={t('invoiceFooterNote')}
+                  htmlFor="co-footer"
+                  className="sm:col-span-2 lg:col-span-3"
+                >
+                  <input
+                    id="co-footer"
+                    name="invoiceFooterNote"
+                    className="input"
+                    maxLength={500}
+                    defaultValue={company.invoiceFooterNote ?? ''}
+                  />
+                </Field>
+              </div>
+            </ActionForm>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('legalGuideTitle')}</CardTitle>
+            <p className="text-xs text-muted-foreground">{t('legalGuideHint')}</p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted-foreground">{t('legalForm')} :</span>
+              <Badge tone="neutral">{company.legalForm}</Badge>
             </div>
-          </ActionForm>
-        </CardContent>
-      </Card>
+            <div>
+              <h3 className="mb-1 text-xs font-semibold uppercase text-muted-foreground">
+                {t('legalGuideChecklist')}
+              </h3>
+              <ul className="list-inside list-disc space-y-1 text-sm" data-testid="legal-guide-list">
+                {legalGuide.keys.map((k) => (
+                  <li key={k}>{t(`legalGuide.mentions.${k}` as never)}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="rounded-md bg-muted/50 p-3 text-sm">
+              <p className="mb-1 text-xs font-semibold uppercase text-muted-foreground">
+                {t('legalGuideNote')}
+              </p>
+              <p data-testid="legal-guide-note">{tRoot(legalGuide.noteKey as never)}</p>
+            </div>
+          </CardContent>
+        </Card>
+        {canDeleteCompany ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>{t('dangerZoneTitle')}</CardTitle>
+              <p className="text-xs text-muted-foreground">{t('dangerZoneHint')}</p>
+            </CardHeader>
+            <CardContent>
+              <ActionForm
+                action={deleteCompanyAction}
+                submitLabel="settings.deleteCompany"
+                submitVariant="destructive"
+                submitSize="sm"
+                confirmMessage={t('deleteCompanyConfirm')}
+                redirectTo={`/${locale}/dashboard`}
+                data-testid="delete-company-form"
+              >
+                <Field label={t('deleteCompanyLabel')} htmlFor="delete-company-name">
+                  <input
+                    id="delete-company-name"
+                    name="confirmName"
+                    className="input"
+                    required
+                    autoComplete="off"
+                    placeholder={company.name}
+                  />
+                </Field>
+              </ActionForm>
+            </CardContent>
+          </Card>
+        ) : null}
+      </div>
     );
   } else if (tab === 'taxes') {
     const taxes = await listTaxes(tenant.companyId);
@@ -1024,6 +1106,218 @@ export default async function SettingsPage({
         </CardContent>
       </Card>
     );
+  } else if (tab === 'withholding') {
+    const payable = canPay ? await getWithholdingPayableCents(tenant.companyId) : 0;
+    content = (
+      <div className="space-y-6">
+        {canCompany ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>{t('withholdingTitle')}</CardTitle>
+              <p className="text-xs text-muted-foreground">{t('withholdingHint')}</p>
+            </CardHeader>
+            <CardContent>
+              <ActionForm
+                action={updateWithholdingSettingsAction}
+                submitLabel="common.save"
+                successMessage="settings.withholdingSaved"
+                data-testid="withholding-settings-form"
+              >
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                    <input
+                      type="checkbox"
+                      name="withholdingEnabled"
+                      defaultChecked={company.withholdingEnabled}
+                    />
+                    <span>{t('withholdingEnabled')}</span>
+                  </label>
+                  <Field label={t('withholdingRate')} htmlFor="wh-rate">
+                    <input
+                      id="wh-rate"
+                      name="withholdingRate"
+                      className="input"
+                      inputMode="decimal"
+                      defaultValue={
+                        company.withholdingRateBps > 0 ? bpsToPercentInput(company.withholdingRateBps) : ''
+                      }
+                    />
+                  </Field>
+                  <Field label={t('withholdingThreshold')} htmlFor="wh-threshold">
+                    <input
+                      id="wh-threshold"
+                      name="withholdingThreshold"
+                      className="input"
+                      inputMode="decimal"
+                      defaultValue={centsToDecimalString(company.withholdingThresholdCents)}
+                    />
+                  </Field>
+                </div>
+              </ActionForm>
+            </CardContent>
+          </Card>
+        ) : null}
+        {canPay ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>{t('withholdingPayableTitle')}</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between rounded-lg border p-3 text-sm">
+                <span>{t('withholdingPayableBalance')}</span>
+                <span className="font-semibold tabular-nums" data-testid="withholding-payable-balance">
+                  {formatCents(payable, locale)}
+                </span>
+              </div>
+              <ActionForm
+                action={remitWithholdingAction}
+                submitLabel="settings.remitWithholding"
+                submitVariant="outline"
+                successMessage="settings.remitted"
+                data-testid="remit-withholding-form"
+              >
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <Field label={t('remitDate')} htmlFor="remit-date">
+                    <input
+                      id="remit-date"
+                      name="date"
+                      type="date"
+                      className="input"
+                      required
+                      defaultValue={todayInCasablanca()}
+                    />
+                  </Field>
+                  <Field label={t('remitAmount')} htmlFor="remit-amount">
+                    <input
+                      id="remit-amount"
+                      name="amount"
+                      className="input"
+                      inputMode="decimal"
+                      required
+                      defaultValue={payable > 0 ? centsToDecimalString(payable) : ''}
+                    />
+                  </Field>
+                  <Field label={t('remitMethod')} htmlFor="remit-method">
+                    <select id="remit-method" name="method" className="select" defaultValue="BANK">
+                      <option value="BANK">{t('remitMethodBank')}</option>
+                      <option value="CASH">{t('remitMethodCash')}</option>
+                    </select>
+                  </Field>
+                  <Field label={t('remitReference')} htmlFor="remit-reference">
+                    <input id="remit-reference" name="reference" className="input" maxLength={80} />
+                  </Field>
+                </div>
+              </ActionForm>
+            </CardContent>
+          </Card>
+        ) : null}
+      </div>
+    );
+  } else if (tab === 'retention') {
+    content = (
+      <Card>
+        <CardHeader>
+          <CardTitle>{t('retentionTitle')}</CardTitle>
+          <p className="text-xs text-muted-foreground">{t('retentionHint')}</p>
+        </CardHeader>
+        <CardContent>
+          <ActionForm
+            action={updateRetentionSettingsAction}
+            submitLabel="common.save"
+            successMessage="settings.retentionSaved"
+            data-testid="retention-form"
+          >
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label={t('attachmentRetentionDays')} htmlFor="ret-attachments">
+                <input
+                  id="ret-attachments"
+                  name="attachmentRetentionDays"
+                  type="number"
+                  min={0}
+                  max={36500}
+                  className="input"
+                  defaultValue={company.attachmentRetentionDays}
+                  required
+                />
+              </Field>
+              <Field label={t('archiveRetentionDays')} htmlFor="ret-archives">
+                <input
+                  id="ret-archives"
+                  name="archiveRetentionDays"
+                  type="number"
+                  min={0}
+                  max={36500}
+                  className="input"
+                  defaultValue={company.archiveRetentionDays}
+                  required
+                />
+              </Field>
+            </div>
+          </ActionForm>
+        </CardContent>
+      </Card>
+    );
+  } else if (tab === 'fiscalYears') {
+    const years = await listFiscalYears(tenant.companyId);
+    const currentYear = Number(todayInCasablanca().slice(0, 4));
+    content = (
+      <Card>
+        <CardHeader>
+          <CardTitle>{t('fiscalYearsTitle')}</CardTitle>
+          <p className="text-xs text-muted-foreground">{t('fiscalYearsHint')}</p>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {years.length === 0 ? (
+            <EmptyState title={t('noFiscalYears')} />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="table" data-testid="fiscal-years-table">
+                <thead>
+                  <tr>
+                    <th>{t('fiscalYear')}</th>
+                    <th>{t('fiscalYearStatus')}</th>
+                    <th>{t('fiscalYearClosedAt')}</th>
+                    <th>{tc('actions')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {years.map((y) => (
+                    <tr key={y.year} data-testid={`fiscal-year-${y.year}`}>
+                      <td className="font-medium tabular-nums">{y.year}</td>
+                      <td>
+                        {y.status === 'CLOSED' ? (
+                          <Badge tone="neutral">{t('fiscalYearClosedStatus')}</Badge>
+                        ) : (
+                          <Badge tone="green">{t('fiscalYearOpen')}</Badge>
+                        )}
+                      </td>
+                      <td>{y.closedAt ? formatDisplayDate(y.closedAt, locale) : '—'}</td>
+                      <td>
+                        {y.status === 'OPEN' && y.year <= currentYear ? (
+                          <ActionForm
+                            action={closeFiscalYearAction}
+                            submitLabel="settings.closeFiscalYear"
+                            submitSize="sm"
+                            submitVariant="outline"
+                            confirmMessage={t('closeFiscalYearConfirm')}
+                            successMessage="settings.fiscalYearClosedSuccess"
+                            data-testid={`close-fiscal-year-${y.year}`}
+                          >
+                            <input type="hidden" name="year" value={y.year} />
+                          </ActionForm>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    );
   } else if (tab === 'einvoice') {
     content = (
       <Card>
@@ -1188,7 +1482,7 @@ export default async function SettingsPage({
         {TABS.map((x) => (
           <Link
             key={x}
-            href={`/${locale}/settings?tab=${x}`}
+            href={`/settings?tab=${x}`}
             role="tab"
             aria-selected={tab === x}
             className={tab === x ? 'btn-primary btn-sm' : 'btn-ghost btn-sm'}

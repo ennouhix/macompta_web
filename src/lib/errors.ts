@@ -1,3 +1,5 @@
+import { logError } from '@/lib/logger';
+
 /** Erreurs applicatives : `code` est une clé i18n (namespace `errors.*`). */
 export class AppError extends Error {
   constructor(
@@ -46,7 +48,7 @@ export function toActionError(error: unknown): {
   if (error instanceof Error && /JOURNAL_UNBALANCED/.test(error.message)) {
     return { ok: false, error: 'errors.journalUnbalanced' };
   }
-  console.error('[action-error]', error);
+  logError('action_error', { error });
   return { ok: false, error: 'errors.unexpected' };
 }
 

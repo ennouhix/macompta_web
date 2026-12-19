@@ -3,11 +3,13 @@
 import { revalidatePath } from 'next/cache';
 import { getCurrentTenant } from '@/lib/authz';
 import { runAction, type ActionResult } from '@/lib/errors';
+import { formToObject } from '@/lib/form-utils';
 import {
   createPayment,
   transitionInstrument,
   listPayableDocuments,
   listInstruments,
+  remitWithholding,
 } from '@/lib/services/payments';
 
 export interface PayableDocDto {
@@ -16,6 +18,7 @@ export interface PayableDocDto {
   issueDate: string;
   dueDate: string | null;
   totalTtcCents: number;
+  withholdingCents: number;
   paidCents: number;
   creditedCents: number;
   balanceDueCents: number;
@@ -34,10 +37,30 @@ export async function getPayableDocumentsAction(
       issueDate: d.issueDate.toISOString().slice(0, 10),
       dueDate: d.dueDate ? d.dueDate.toISOString().slice(0, 10) : null,
       totalTtcCents: d.totalTtcCents,
+      withholdingCents: d.withholdingCents,
       paidCents: d.paidCents,
       creditedCents: d.creditedCents,
       balanceDueCents: d.balanceDueCents,
     }));
+  });
+}
+
+export async function remitWithholdingAction(
+  formData: FormData,
+): Promise<ActionResult<{ id: string; entryNumber: string }>> {
+  return runAction(async () => {
+    const ctx = await getCurrentTenant('payments.write');
+    const raw = formToObject(formData);
+    const res = await remitWithholding(ctx, {
+      date: raw.date ?? '',
+      amount: raw.amount ?? '',
+      method: raw.method ?? '',
+      reference: raw.reference ?? '',
+    });
+    revalidatePath('/[locale]/payments', 'page');
+    revalidatePath('/[locale]/accounting', 'page');
+    revalidatePath('/[locale]/settings', 'page');
+    return res;
   });
 }
 

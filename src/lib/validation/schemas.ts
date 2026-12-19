@@ -1,5 +1,15 @@
 import { z } from 'zod';
 import { LEGAL_FORMS } from '@/lib/defaults';
+import {
+  computeRibKey,
+  isValidCnss,
+  isValidIce,
+  isValidIfNumber,
+  isValidMoroccanRib,
+  normalizeDigits,
+} from '@/lib/identifiers';
+
+export { computeRibKey, isValidMoroccanRib };
 
 /**
  * Schémas Zod partagés client/serveur.
@@ -24,25 +34,43 @@ export const optionalEmailSchema = z
 export const iceSchema = z
   .string()
   .trim()
-  .transform((v) => v.replace(/\s/g, ''))
-  .refine((v) => v === '' || /^\d{15}$/.test(v), 'validation.iceFormat')
+  .transform((v) => normalizeDigits(v))
+  .refine((v) => v === '' || isValidIce(v), 'validation.iceFormat')
   .transform((v) => (v === '' ? null : v));
 
 export const requiredIceSchema = z
   .string()
   .trim()
-  .transform((v) => v.replace(/\s/g, ''))
+  .transform((v) => normalizeDigits(v))
   .refine((v) => v.length > 0, req)
-  .refine((v) => /^\d{15}$/.test(v), 'validation.iceFormat');
+  .refine((v) => isValidIce(v), 'validation.iceFormat');
 
 export const optionalDigitsSchema = (min: number, max: number) =>
   z
     .string()
     .trim()
     .optional()
-    .transform((v) => (v ? v.replace(/\s/g, '') : ''))
+    .transform((v) => (v ? normalizeDigits(v) : ''))
     .refine((v) => v === '' || new RegExp(`^\\d{${min},${max}}$`).test(v), 'validation.digitsFormat')
     .transform((v) => (v === '' ? null : v));
+
+/** IF marocain : 6 à 10 chiffres (règle à confirmer — docs/A_VERIFIER.md). */
+export const optionalIfSchema = z
+  .string()
+  .trim()
+  .optional()
+  .transform((v) => (v ? normalizeDigits(v) : ''))
+  .refine((v) => v === '' || isValidIfNumber(v), 'validation.ifFormat')
+  .transform((v) => (v === '' ? null : v));
+
+/** CNSS : 5 à 15 chiffres (règle à confirmer — docs/A_VERIFIER.md). */
+export const optionalCnssSchema = z
+  .string()
+  .trim()
+  .optional()
+  .transform((v) => (v ? normalizeDigits(v) : ''))
+  .refine((v) => v === '' || isValidCnss(v), 'validation.cnssFormat')
+  .transform((v) => (v === '' ? null : v));
 
 export const optionalTextSchema = (max = 200) =>
   z
@@ -61,22 +89,10 @@ export const optionalPhoneSchema = z
   .transform((v) => (v ? v : null));
 
 /** RIB marocain : 24 chiffres dont une clé de contrôle modulo 97 (voir docs/DECISIONS.md). */
-export function computeRibKey(first22: string): string {
-  const n = BigInt(first22);
-  const key = 97n - (n % 97n);
-  return key.toString().padStart(2, '0');
-}
-
-export function isValidMoroccanRib(rib: string): boolean {
-  const v = rib.replace(/\s/g, '');
-  if (!/^\d{24}$/.test(v)) return false;
-  return computeRibKey(v.slice(0, 22)) === v.slice(22);
-}
-
 export const ribSchema = z
   .string()
   .trim()
-  .transform((v) => v.replace(/\s/g, ''))
+  .transform((v) => normalizeDigits(v))
   .refine((v) => /^\d{24}$/.test(v), 'validation.ribFormat')
   .refine((v) => isValidMoroccanRib(v), 'validation.ribKey');
 
@@ -135,11 +151,11 @@ export const companySchema = z.object({
     .trim()
     .regex(/^\d{1,12}([.,]\d{1,2})?$/, 'validation.amountFormat'),
   ice: iceSchema,
-  ifNumber: optionalDigitsSchema(6, 10),
+  ifNumber: optionalIfSchema,
   rc: optionalTextSchema(30),
   city: optionalTextSchema(80),
   patente: optionalTextSchema(30),
-  cnss: optionalDigitsSchema(5, 15),
+  cnss: optionalCnssSchema,
   address: optionalTextSchema(300),
   phone: optionalPhoneSchema,
   email: optionalEmailSchema,
@@ -180,6 +196,64 @@ export const einvoiceSettingsSchema = z.object({
   einvoiceRetryBaseMinutes: z.coerce.number().int().min(1, 'validation.range').max(1440, 'validation.range'),
 });
 
+const optionalPercentSchema = z
+  .string()
+  .trim()
+  .optional()
+  .default('')
+  .refine((v) => v === '' || /^\d{1,3}([.,]\d{1,2})?$/.test(v), 'validation.percentFormat')
+  .refine((v) => v === '' || Number(v.replace(',', '.')) <= 100, 'validation.percentFormat');
+
+const amountInputSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{1,12}([.,]\d{1,2})?$/, 'validation.amountFormat');
+
+/** Retenue à la source : désactivée par défaut, taux et seuil paramétrables (valeurs à confirmer). */
+export const withholdingSettingsSchema = z
+  .object({
+    withholdingEnabled: z.boolean(),
+    withholdingRate: optionalPercentSchema,
+    withholdingThreshold: z
+      .string()
+      .trim()
+      .optional()
+      .default('0')
+      .refine((v) => v === '' || /^\d{1,12}([.,]\d{1,2})?$/.test(v), 'validation.amountFormat'),
+  })
+  .superRefine((v, ctx) => {
+    if (
+      v.withholdingEnabled &&
+      (v.withholdingRate === '' || Number(v.withholdingRate.replace(',', '.')) <= 0)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['withholdingRate'],
+        message: 'validation.withholdingRateRequired',
+      });
+    }
+  });
+
+export const withholdingRemitSchema = z.object({
+  date: dateOnlySchema,
+  amount: amountInputSchema.refine((v) => Number(v.replace(',', '.')) > 0, 'validation.amountPositive'),
+  method: z.enum(['BANK', 'CASH']),
+  reference: optionalTextSchema(80),
+});
+
+export const retentionSettingsSchema = z.object({
+  attachmentRetentionDays: z.coerce.number().int().min(0, 'validation.range').max(36500, 'validation.range'),
+  archiveRetentionDays: z.coerce.number().int().min(0, 'validation.range').max(36500, 'validation.range'),
+});
+
+export const fiscalYearSchema = z.object({
+  year: z.coerce.number().int().min(2000, 'validation.range').max(2100, 'validation.range'),
+});
+
+export const deleteCompanySchema = z.object({
+  confirmName: z.string().trim().min(1, req).max(200, 'validation.tooLong'),
+});
+
 // ---------------------------------------------------------------------------
 // Tiers, banque, produits, taxes
 // ---------------------------------------------------------------------------
@@ -188,10 +262,10 @@ export const partnerSchema = z.object({
   type: partnerTypeSchema,
   name: z.string().trim().min(2, 'validation.nameTooShort').max(200, 'validation.tooLong'),
   ice: iceSchema,
-  ifNumber: optionalDigitsSchema(6, 10),
+  ifNumber: optionalIfSchema,
   rc: optionalTextSchema(30),
   patente: optionalTextSchema(30),
-  cnss: optionalDigitsSchema(5, 15),
+  cnss: optionalCnssSchema,
   address: optionalTextSchema(300),
   city: optionalTextSchema(80),
   email: optionalEmailSchema,

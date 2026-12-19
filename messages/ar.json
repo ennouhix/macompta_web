@@ -313,7 +313,9 @@
     "invalidTotals": "مجاميع الوثيقة غير متسقة.",
     "viewDocument": "عرض الوثيقة",
     "backToList": "العودة إلى الوثائق",
-    "invoiceOf": "الفاتورة {number}"
+    "invoiceOf": "الفاتورة {number}",
+    "withholding": "الاقتطاع من المنبع",
+    "netPayable": "صافي المستحق"
   },
   "payments": {
     "title": "المدفوعات",
@@ -700,7 +702,73 @@
     "logoTooLarge": "يجب أن يكون الشعار أقل من 1 ميغا.",
     "logoBadType": "صيغة الشعار غير مدعومة (PNG، JPG، WEBP).",
     "noAccess": "ليست لديك صلاحية تعديل هذا القسم.",
-    "ribPlaceholder": "24 رقماً"
+    "ribPlaceholder": "24 رقماً",
+    "tabWithholding": "الاقتطاع من المنبع",
+    "tabRetention": "الاحتفاظ والأرشفة",
+    "tabFiscalYears": "السنوات المالية",
+    "withholdingTitle": "الاقتطاع من المنبع على المشتريات",
+    "withholdingHint": "يُحسب على المجموع خارج الضريبة لفواتير الشراء التي تتجاوز العتبة عند المصادقة. النسبة والعتبة قابلتان للضبط — قيم يُرجى تأكيدها (docs/A_VERIFIER.md).",
+    "withholdingEnabled": "تفعيل الاقتطاع من المنبع",
+    "withholdingRate": "نسبة الاقتطاع (%)",
+    "withholdingThreshold": "عتبة التطبيق خارج الضريبة (درهم) — 0 = بدون عتبة",
+    "withholdingSaved": "تم حفظ إعدادات الاقتطاع",
+    "withholdingPayableTitle": "الاقتطاع الواجب تحويله",
+    "withholdingPayableBalance": "الرصيد الواجب تحويله",
+    "remitWithholding": "تحويل الاقتطاع",
+    "remitDate": "تاريخ التحويل",
+    "remitAmount": "المبلغ (درهم)",
+    "remitMethod": "طريقة التحويل",
+    "remitMethodBank": "البنك",
+    "remitMethodCash": "الصندوق",
+    "remitReference": "المرجع (اختياري)",
+    "remitted": "تم تسجيل التحويل",
+    "retentionTitle": "الاحتفاظ بالمرفقات والأرشيف",
+    "retentionHint": "المدة بالأيام قبل الحذف التلقائي (0 = احتفاظ غير محدود). المدد القانونية لا تزال بحاجة إلى تأكيد (docs/A_VERIFIER.md).",
+    "attachmentRetentionDays": "مدة الاحتفاظ بالمرفقات (أيام)",
+    "archiveRetentionDays": "مدة الاحتفاظ بأرشيف الفاتورة الإلكترونية (أيام)",
+    "retentionSaved": "تم حفظ إعدادات الاحتفاظ",
+    "fiscalYearsTitle": "السنوات المالية",
+    "fiscalYearsHint": "الإغلاق يُصفّي حسابات الأعباء والإيرادات (دفتر CL) ويُنشئ الأرصدة الافتتاحية (دفتر AN). السنة المغلقة تُقفل: لا قيود ولا مصادقة.",
+    "fiscalYearStatus": "الحالة",
+    "fiscalYearOpen": "مفتوحة",
+    "fiscalYearClosedStatus": "مغلقة",
+    "fiscalYearClosedAt": "أُغلقت في",
+    "closeFiscalYear": "إغلاق السنة المالية",
+    "closeFiscalYearConfirm": "إغلاق السنة المالية؟ هذا الإجراء نهائي ويقفل السنة.",
+    "fiscalYearClosedSuccess": "تم إغلاق السنة المالية",
+    "noFiscalYears": "لا توجد سنوات مالية",
+    "legalGuideTitle": "دليل البيانات القانونية حسب الشكل القانوني",
+    "legalGuideHint": "نقاط تحقق يجب إظهارها في وثائقكم. لا يُفرض أي نص قانوني تلقائياً: راجعوا الصياغة مع مستشاركم (docs/A_VERIFIER.md).",
+    "legalGuideChecklist": "نقاط التحقق",
+    "legalGuideNote": "نقطة انتباه",
+    "dangerZoneTitle": "حذف الشركة",
+    "dangerZoneHint": "حذف نهائي لجميع بيانات الشركة (الوثائق، القيود، المدفوعات، التخزين). إجراء مخصص للمالك ومُسجّل على مستوى المنصة.",
+    "deleteCompanyLabel": "أدخلوا الاسم الدقيق للشركة للتأكيد",
+    "deleteCompany": "حذف الشركة نهائياً",
+    "deleteCompanyConfirm": "تأكيد الحذف النهائي لهذه الشركة؟",
+    "deleteCompanyDone": "تم حذف الشركة",
+    "legalGuide": {
+      "mentions": {
+        "identity": "التسمية الاجتماعية",
+        "legalFormCapital": "الشكل القانوني ورأس المال",
+        "address": "المقر الاجتماعي / العنوان",
+        "rc": "رقم السجل التجاري (RC)",
+        "if": "المعرف الجبائي (IF)",
+        "ice": "المعرف الموحد للمقاولة (ICE)",
+        "cnss": "رقم CNSS",
+        "patente": "رقم الضريبة المهنية (Patente)",
+        "contact": "الهاتف / البريد الإلكتروني"
+      },
+      "notes": {
+        "sarl": "SARL / SARL AU: تحققوا من ذكر رأس المال ورقم السجل التجاري؛ أكملوا البيانات الإلزامية حسب النظام الأساسي.",
+        "sa": "SA: تحققوا من ذكر رأس المال ورقم السجل التجاري والبيانات الخاصة بالشركة المساهمة.",
+        "sas": "SAS: اذكروا الشكل القانوني ورأس المال والسجل التجاري؛ كيّفوا البيانات حسب النظام الأساسي.",
+        "snc": "SNC: اذكروا الشكل القانوني ورأس المال والسجل التجاري؛ بيانات التضامن تعود إلى النظام الأساسي.",
+        "autoEntrepreneur": "المقاول الذاتي: أظهروا المعرف والبيانات المنصوص عليها في نظامكم؛ RC/CNSS/Patente ليست بالضرورة مطبقة.",
+        "association": "الجمعية: أظهروا التسمية والبيانات المنصوص عليها في القانون الأساسي؛ RC/Patente/CNSS ليست بالضرورة مطبقة.",
+        "other": "شكل آخر: كيّفوا البيانات مع شكلكم القانوني بالتشاور مع مستشاركم."
+      }
+    }
   },
   "audit": {
     "title": "سجل التدقيق",
@@ -880,7 +948,12 @@
     "paymentPartnerType": "نوع الطرف لا يطابق اتجاه الدفعة.",
     "bankAccountUnknown": "الحساب البنكي غير موجود.",
     "accountUnknown": "الحساب المحاسبي غير موجود أو معطل.",
-    "taxRequired": "الضريبة إلزامية."
+    "taxRequired": "الضريبة إلزامية.",
+    "companyNameMismatch": "الاسم المُدخل لا يطابق اسم الشركة.",
+    "withholdingRateRequired": "أدخل نسبة اقتطاع أكبر من 0 عند تفعيل الاقتطاع من المنبع.",
+    "withholdingExceedsBalance": "المبلغ يتجاوز الاقتطاع من المنبع المستحق.",
+    "ifFormat": "يجب أن يحتوي المعرف الجبائي (IF) على 6 إلى 10 أرقام.",
+    "cnssFormat": "يجب أن يحتوي رقم CNSS على 5 إلى 15 رقماً."
   },
   "errors": {
     "unauthorized": "انتهت الجلسة أو لم يتم تسجيل الدخول. يرجى تسجيل الدخول مرة أخرى.",
@@ -927,7 +1000,11 @@
     "rateLimited": "محاولات كثيرة جداً. حاول لاحقاً.",
     "invalidCredentials": "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
     "invalidResetToken": "رابط إعادة التعيين غير صالح أو منتهي الصلاحية.",
-    "notAllowed": "إجراء غير مسموح."
+    "notAllowed": "إجراء غير مسموح.",
+    "fiscalYearClosed": "السنة المالية مغلقة: لا يُسمح بأي قيد أو مصادقة عليها.",
+    "fiscalYearNotClosable": "لا يمكن إغلاق سنة مالية مستقبلية.",
+    "fiscalYearAlreadyClosed": "هذه السنة المالية مغلقة بالفعل.",
+    "fiscalYearOrder": "أغلق السنوات المالية بالترتيب الزمني."
   },
   "warnings": {
     "duplicateIce": "ICE مكرر: مستعمل بالفعل من طرف «{name}». تحقق قبل المتابعة.",
@@ -1013,6 +1090,8 @@
     "journalPurchases": "سجل المشتريات",
     "internalReportNote": "تقرير داخلي أُنشئ بواسطة MaCompta Web — لا يشكل تصريحاً رسمياً.",
     "creditNoteShort": "إشعار بالخصم",
-    "invoiceShort": "فاتورة"
+    "invoiceShort": "فاتورة",
+    "withholding": "الاقتطاع من المنبع",
+    "netPayable": "صافي المستحق"
   }
 }

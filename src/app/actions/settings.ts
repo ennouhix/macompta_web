@@ -1,16 +1,21 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { getCurrentTenant } from '@/lib/authz';
+import { cookies } from 'next/headers';
+import { getCurrentTenant, COMPANY_COOKIE } from '@/lib/authz';
 import { runAction, type ActionResult } from '@/lib/errors';
 import {
   updateCompany,
   updateCompanySettings,
   updateEInvoiceSettings,
+  updateWithholdingSettings,
+  updateRetentionSettings,
+  deleteCompany,
   inviteMember,
   changeMemberRole,
   removeMember,
 } from '@/lib/services/companies';
+import { closeFiscalYear } from '@/lib/services/fiscalYears';
 import {
   createTax,
   updateTax,
@@ -80,6 +85,57 @@ export async function updateEInvoiceSettingsAction(formData: FormData): Promise<
     });
     revalidatePath('/[locale]/einvoice', 'page');
     revalidatePath('/[locale]/settings', 'page');
+    return undefined;
+  });
+}
+
+export async function updateWithholdingSettingsAction(formData: FormData): Promise<ActionResult<undefined>> {
+  return runAction(async () => {
+    const ctx = await getCurrentTenant('company.manage');
+    const raw = formToObject(formData);
+    await updateWithholdingSettings(ctx, {
+      withholdingEnabled: checkbox(formData, 'withholdingEnabled'),
+      withholdingRate: raw.withholdingRate ?? '',
+      withholdingThreshold: raw.withholdingThreshold ?? '0',
+    });
+    revalidatePath('/[locale]', 'layout');
+    revalidatePath('/[locale]/settings', 'page');
+    return undefined;
+  });
+}
+
+export async function updateRetentionSettingsAction(formData: FormData): Promise<ActionResult<undefined>> {
+  return runAction(async () => {
+    const ctx = await getCurrentTenant('company.manage');
+    const raw = formToObject(formData);
+    await updateRetentionSettings(ctx, {
+      attachmentRetentionDays: raw.attachmentRetentionDays ?? '0',
+      archiveRetentionDays: raw.archiveRetentionDays ?? '0',
+    });
+    revalidatePath('/[locale]/settings', 'page');
+    return undefined;
+  });
+}
+
+export async function closeFiscalYearAction(formData: FormData): Promise<ActionResult<{ year: number }>> {
+  return runAction(async () => {
+    const ctx = await getCurrentTenant('accounting.write');
+    const raw = formToObject(formData);
+    const res = await closeFiscalYear(ctx, { year: raw.year });
+    revalidatePath('/[locale]/settings', 'page');
+    revalidatePath('/[locale]/accounting', 'page');
+    return { year: res.year };
+  });
+}
+
+export async function deleteCompanyAction(formData: FormData): Promise<ActionResult<undefined>> {
+  return runAction(async () => {
+    const ctx = await getCurrentTenant('company.delete');
+    const raw = formToObject(formData);
+    await deleteCompany(ctx, { confirmName: raw.confirmName ?? '' });
+    const store = await cookies();
+    store.delete(COMPANY_COOKIE);
+    revalidatePath('/[locale]', 'layout');
     return undefined;
   });
 }

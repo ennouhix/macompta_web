@@ -61,6 +61,27 @@ export function applyRateBps(amountCents: number, rateBps: number): number {
 }
 
 /**
+ * Retenue à la source paramétrable (aucun taux légal codé en dur).
+ * Base = total HT de la facture d'achat. Retourne 0 si :
+ *  - le taux est nul (ou désactivé côté société, géré par l'appelant) ;
+ *  - la base est nulle ;
+ *  - un seuil > 0 est configuré et la base est strictement inférieure au seuil.
+ * Arrondi HALF_UP via applyRateBps (BigInt).
+ */
+export function computeWithholdingCents(
+  baseHtCents: number,
+  rateBps: number,
+  thresholdCents: number = 0,
+): number {
+  if (!Number.isSafeInteger(baseHtCents) || baseHtCents < 0) throw new MoneyError('invalid_amount');
+  if (!Number.isInteger(rateBps) || rateBps < 0 || rateBps > 10000) throw new MoneyError('invalid_amount');
+  if (!Number.isSafeInteger(thresholdCents) || thresholdCents < 0) throw new MoneyError('invalid_amount');
+  if (rateBps === 0 || baseHtCents === 0) return 0;
+  if (thresholdCents > 0 && baseHtCents < thresholdCents) return 0;
+  return applyRateBps(baseHtCents, rateBps);
+}
+
+/**
  * Convertit une quantité décimale (chaîne "1,5", "2.25", nombre, Decimal Prisma) en milli-unités entières.
  * Maximum 3 décimales. Lève MoneyError('invalid_quantity') sinon.
  */

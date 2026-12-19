@@ -310,6 +310,18 @@ export function InvoiceDocument({ doc, company, banks, locale }: InvoicePdfProps
             <Text>{L.pdf.totalTtc}</Text>
             <Text>{money(doc.totalTtcCents)}</Text>
           </View>
+          {doc.withholdingCents > 0 ? (
+            <>
+              <View style={styles.totalRow}>
+                <Text>{L.pdf.withholding}</Text>
+                <Text>-{money(doc.withholdingCents)}</Text>
+              </View>
+              <View style={[styles.totalRow, styles.grand]}>
+                <Text>{L.pdf.netPayable}</Text>
+                <Text>{money(doc.netPayableCents)}</Text>
+              </View>
+            </>
+          ) : null}
         </View>
 
         {doc.vatSummary.length > 0 && doc.vatSummary.some((v) => v.taxCents > 0 || v.baseHtCents > 0) ? (

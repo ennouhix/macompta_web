@@ -36,6 +36,7 @@ export const TENANT_MODELS = new Set([
   'AuditLog',
   'Attachment',
   'Notification',
+  'FiscalYear',
 ]);
 
 const READ_OPS = new Set([

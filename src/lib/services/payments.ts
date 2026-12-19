@@ -6,8 +6,23 @@ import type { TenantContext } from '@/lib/authz';
 import { can } from '@/lib/rbac';
 import { writeAudit } from '@/lib/audit';
 import { parseAmountToCents, toCents } from '@/lib/money';
-import { addDays, endOfMonth, formatDateOnly, parseDateOnly, startOfMonth, todayDateOnly } from '@/lib/dates';
-import { paymentInputSchema, instrumentTransitionSchema, zodFieldErrors } from '@/lib/validation/schemas';
+import {
+  addDays,
+  endOfMonth,
+  fiscalYearOf,
+  formatDateOnly,
+  parseDateOnly,
+  startOfMonth,
+  todayDateOnly,
+} from '@/lib/dates';
+import { assertFiscalYearOpen } from '@/lib/fiscal';
+import { getRules, postEntry, rule } from '@/lib/services/accounting';
+import {
+  paymentInputSchema,
+  instrumentTransitionSchema,
+  withholdingRemitSchema,
+  zodFieldErrors,
+} from '@/lib/validation/schemas';
 import { postInstrumentCollected, postInstrumentReversal, postPaymentEntry } from '@/lib/services/accounting';
 import { recomputeDocumentStatus } from '@/lib/services/documents';
 import { sendMail, appUrl } from '@/lib/mail';
@@ -89,6 +104,7 @@ export async function createPayment(
       }
 
       const date = parseDateOnly(data.date);
+      await assertFiscalYearOpen(tdb, fiscalYearOf(date));
       // Allocations
       const seen = new Set<string>();
       const allocations: { documentId: string; amountCents: number }[] = [];
@@ -111,7 +127,11 @@ export async function createPayment(
             [`allocations.${i}.documentId`]: 'validation.allocationDocumentNotPayable',
           });
         }
-        const balance = toCents(doc.totalTtcCents) - toCents(doc.paidCents) - toCents(doc.creditedCents);
+        const balance =
+          toCents(doc.totalTtcCents) -
+          toCents(doc.withholdingCents) -
+          toCents(doc.paidCents) -
+          toCents(doc.creditedCents);
         if (amt > balance) {
           throw Errors.validation({ [`allocations.${i}.amount`]: 'validation.allocationExceedsBalance' });
         }
@@ -322,11 +342,95 @@ export async function listPayableDocuments(
       issueDate: d.issueDate,
       dueDate: d.dueDate,
       totalTtcCents: toCents(d.totalTtcCents),
+      withholdingCents: toCents(d.withholdingCents),
       paidCents: toCents(d.paidCents),
       creditedCents: toCents(d.creditedCents),
-      balanceDueCents: toCents(d.totalTtcCents) - toCents(d.paidCents) - toCents(d.creditedCents),
+      balanceDueCents:
+        toCents(d.totalTtcCents) -
+        toCents(d.withholdingCents) -
+        toCents(d.paidCents) -
+        toCents(d.creditedCents),
     }))
     .filter((d) => d.balanceDueCents > 0);
+}
+
+// ---------------------------------------------------------------------------
+// Retenue à la source : solde à payer et reversement
+// ---------------------------------------------------------------------------
+
+export async function getWithholdingPayableCents(companyId: string): Promise<number> {
+  const db = forCompany(companyId);
+  const rules = await getRules(db);
+  const code = rule(rules, 'WITHHOLDING_PAYABLE');
+  const lines = await db.journalLine.findMany({
+    where: { accountCode: code },
+    select: { debitCents: true, creditCents: true },
+  });
+  let balance = 0;
+  for (const l of lines) balance += toCents(l.creditCents) - toCents(l.debitCents);
+  return balance;
+}
+
+/** Reversement de la retenue à la source collectée (débit 4421 / crédit banque ou caisse). */
+export async function remitWithholding(
+  ctx: TenantContext,
+  rawInput: unknown,
+): Promise<{ id: string; entryNumber: string }> {
+  if (!can(ctx.role, 'payments.write')) throw Errors.forbidden();
+  const parsed = withholdingRemitSchema.safeParse(rawInput);
+  if (!parsed.success) throw Errors.validation(zodFieldErrors(parsed.error));
+  const data = parsed.data;
+  const amountCents = parseAmountToCents(data.amount);
+  if (amountCents <= 0) throw Errors.validation({ amount: 'validation.amountPositive' });
+  const date = parseDateOnly(data.date);
+  const db = forCompany(ctx.companyId);
+  return db.$transaction(async (tx) => {
+    const tdb = tx as unknown as TenantDb;
+    await assertFiscalYearOpen(tdb, fiscalYearOf(date));
+    const rules = await getRules(tdb);
+    const payableCode = rule(rules, 'WITHHOLDING_PAYABLE');
+    const lines = await tdb.journalLine.findMany({
+      where: { accountCode: payableCode },
+      select: { debitCents: true, creditCents: true },
+    });
+    let balance = 0;
+    for (const l of lines) balance += toCents(l.creditCents) - toCents(l.debitCents);
+    if (amountCents > balance) {
+      throw Errors.validation({ amount: 'validation.withholdingExceedsBalance' });
+    }
+    const counterAccount = rule(rules, data.method === 'CASH' ? 'CASH' : 'BANK');
+    const entry = await postEntry(tdb, ctx.companyId, {
+      journalCode: data.method === 'CASH' ? 'CA' : 'BQ',
+      date,
+      label: `Reversement de la retenue à la source${data.reference ? ` — ${data.reference}` : ''}`,
+      reference: data.reference,
+      createdById: ctx.userId,
+      lines: [
+        {
+          accountCode: payableCode,
+          label: 'Reversement retenue à la source',
+          debitCents: amountCents,
+          creditCents: 0,
+        },
+        {
+          accountCode: counterAccount,
+          label: 'Reversement retenue à la source',
+          debitCents: 0,
+          creditCents: amountCents,
+        },
+      ],
+    });
+    await writeAudit(tdb, ctx.companyId, {
+      userId: ctx.userId,
+      userEmail: ctx.userEmail,
+      action: 'PAYMENT',
+      entityType: 'WithholdingRemittance',
+      entityId: entry.id,
+      summary: `Reversement de retenue à la source ${(amountCents / 100).toFixed(2)} MAD`,
+      metadata: { amountCents, method: data.method, reference: data.reference, entryNumber: entry.number },
+    });
+    return { id: entry.id, entryNumber: entry.number };
+  });
 }
 
 // ---------------------------------------------------------------------------

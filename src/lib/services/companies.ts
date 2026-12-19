@@ -3,17 +3,21 @@ import { forCompany } from '@/lib/tenant';
 import { Errors } from '@/lib/errors';
 import type { TenantContext } from '@/lib/authz';
 import { can, type Role } from '@/lib/rbac';
-import { writeAudit } from '@/lib/audit';
+import { writeAudit, writePlatformAudit } from '@/lib/audit';
 import { parseAmountToCents, percentToBps } from '@/lib/money';
 import { parseDateOnly, formatDateOnly } from '@/lib/dates';
 import { setupCompanyDefaults } from '@/lib/defaults';
 import {
   companySchema,
   companySettingsSchema,
+  deleteCompanySchema,
   einvoiceSettingsSchema,
   memberInviteSchema,
+  retentionSettingsSchema,
+  withholdingSettingsSchema,
   zodFieldErrors,
 } from '@/lib/validation/schemas';
+import { deleteStorageFile } from '@/lib/storage';
 import { parseSchema } from '@/lib/validation/parse';
 
 export function parseOptionalRateBps(value: string | undefined): number {
@@ -51,15 +55,23 @@ export interface CompanyDto {
   einvoiceEnv: 'TEST' | 'PRODUCTION';
   einvoiceMaxAttempts: number;
   einvoiceRetryBaseMinutes: number;
+  withholdingEnabled: boolean;
+  withholdingRateBps: number;
+  withholdingThresholdCents: number;
+  attachmentRetentionDays: number;
+  archiveRetentionDays: number;
 }
 
 export function toCompanyDto(c: {
-  [K in keyof CompanyDto]: K extends 'capitalCents' | 'cashLimitCents' ? bigint | number : CompanyDto[K];
+  [K in keyof CompanyDto]: K extends 'capitalCents' | 'cashLimitCents' | 'withholdingThresholdCents'
+    ? bigint | number
+    : CompanyDto[K];
 }): CompanyDto {
   return {
     ...c,
     capitalCents: Number(c.capitalCents),
     cashLimitCents: Number(c.cashLimitCents),
+    withholdingThresholdCents: Number(c.withholdingThresholdCents),
   } as CompanyDto;
 }
 
@@ -192,6 +204,124 @@ export async function updateEInvoiceSettings(ctx: TenantContext, rawInput: unkno
     summary: 'Mise à jour des paramètres de facturation électronique',
     metadata: data,
   });
+}
+
+export async function updateWithholdingSettings(ctx: TenantContext, rawInput: unknown): Promise<void> {
+  if (!can(ctx.role, 'company.manage')) throw Errors.forbidden();
+  const data = parseSchema(withholdingSettingsSchema, rawInput);
+  const rateBps = data.withholdingRate ? percentToBps(data.withholdingRate) : 0;
+  const thresholdCents = data.withholdingThreshold ? parseAmountToCents(data.withholdingThreshold) : 0;
+  await prisma.company.update({
+    where: { id: ctx.companyId },
+    data: {
+      withholdingEnabled: data.withholdingEnabled,
+      withholdingRateBps: rateBps,
+      withholdingThresholdCents: thresholdCents,
+    },
+  });
+  await writeAudit(forCompany(ctx.companyId), ctx.companyId, {
+    userId: ctx.userId,
+    userEmail: ctx.userEmail,
+    action: 'SETTINGS',
+    entityType: 'Company',
+    entityId: ctx.companyId,
+    summary: `Mise à jour de la retenue à la source (${data.withholdingEnabled ? 'activée' : 'désactivée'}, ${rateBps / 100} %, seuil ${thresholdCents / 100} MAD)`,
+    metadata: {
+      withholdingEnabled: data.withholdingEnabled,
+      withholdingRateBps: rateBps,
+      withholdingThresholdCents: thresholdCents,
+    },
+  });
+}
+
+export async function updateRetentionSettings(ctx: TenantContext, rawInput: unknown): Promise<void> {
+  if (!can(ctx.role, 'company.manage')) throw Errors.forbidden();
+  const data = parseSchema(retentionSettingsSchema, rawInput);
+  await prisma.company.update({
+    where: { id: ctx.companyId },
+    data: {
+      attachmentRetentionDays: data.attachmentRetentionDays,
+      archiveRetentionDays: data.archiveRetentionDays,
+    },
+  });
+  await writeAudit(forCompany(ctx.companyId), ctx.companyId, {
+    userId: ctx.userId,
+    userEmail: ctx.userEmail,
+    action: 'SETTINGS',
+    entityType: 'Company',
+    entityId: ctx.companyId,
+    summary: `Mise à jour de la rétention (pièces jointes ${data.attachmentRetentionDays} j, archives e-facture ${data.archiveRetentionDays} j)`,
+    metadata: data,
+  });
+}
+
+/** Suppression définitive d'une société (OWNER uniquement), auditée au niveau plateforme. */
+export async function deleteCompany(ctx: TenantContext, rawInput: unknown): Promise<void> {
+  if (!can(ctx.role, 'company.delete')) throw Errors.forbidden();
+  const data = parseSchema(deleteCompanySchema, rawInput);
+  const company = await prisma.company.findUnique({ where: { id: ctx.companyId } });
+  if (!company) throw Errors.notFound();
+  if (data.confirmName !== company.name) {
+    throw Errors.validation({ confirmName: 'validation.companyNameMismatch' });
+  }
+  const [attachments, archives] = await Promise.all([
+    prisma.attachment.findMany({ where: { companyId: company.id }, select: { storageKey: true } }),
+    prisma.eInvoiceLog.findMany({
+      where: { companyId: company.id, archivedPath: { not: null } },
+      select: { archivedPath: true },
+    }),
+  ]);
+  await prisma.$transaction(async (tx) => {
+    // Autorise la suppression des documents/écritures de cette seule société
+    // (gardes PostgreSQL d'immuabilité et d'équilibre — voir migration v1.1).
+    await tx.$queryRaw`SELECT set_config('macompta.allow_company_delete', ${company.id}, true)`;
+    await writePlatformAudit(
+      {
+        companyId: company.id,
+        companyName: company.name,
+        userId: ctx.userId,
+        userEmail: ctx.userEmail,
+        action: 'DELETE',
+        entityType: 'Company',
+        entityId: company.id,
+        summary: `Suppression définitive de la société ${company.name}`,
+        metadata: { legalForm: company.legalForm, ice: company.ice },
+      },
+      tx as unknown as Parameters<typeof writePlatformAudit>[1],
+    );
+    const cid = company.id;
+    await tx.allocation.deleteMany({ where: { companyId: cid } });
+    await tx.instrumentEvent.deleteMany({ where: { companyId: cid } });
+    await tx.paymentInstrument.deleteMany({ where: { companyId: cid } });
+    await tx.payment.deleteMany({ where: { companyId: cid } });
+    await tx.journalLine.deleteMany({ where: { companyId: cid } });
+    await tx.journalEntry.deleteMany({ where: { companyId: cid } });
+    await tx.eInvoiceLog.deleteMany({ where: { companyId: cid } });
+    await tx.attachment.deleteMany({ where: { companyId: cid } });
+    await tx.notification.deleteMany({ where: { companyId: cid } });
+    await tx.auditLog.deleteMany({ where: { companyId: cid } });
+    await tx.vatReport.deleteMany({ where: { companyId: cid } });
+    await tx.reportRubrique.deleteMany({ where: { companyId: cid } });
+    await tx.accountingRule.deleteMany({ where: { companyId: cid } });
+    await tx.account.deleteMany({ where: { companyId: cid } });
+    await tx.journalSequence.deleteMany({ where: { companyId: cid } });
+    await tx.fiscalYear.deleteMany({ where: { companyId: cid } });
+    await tx.document.updateMany({
+      where: { companyId: cid },
+      data: { originalInvoiceId: null, sourceQuoteId: null },
+    });
+    await tx.documentLine.deleteMany({ where: { companyId: cid } });
+    await tx.document.deleteMany({ where: { companyId: cid } });
+    await tx.sequence.deleteMany({ where: { companyId: cid } });
+    await tx.product.deleteMany({ where: { companyId: cid } });
+    await tx.tax.deleteMany({ where: { companyId: cid } });
+    await tx.bankAccount.deleteMany({ where: { companyId: cid } });
+    await tx.partner.deleteMany({ where: { companyId: cid } });
+    await tx.membership.deleteMany({ where: { companyId: cid } });
+    await tx.company.delete({ where: { id: cid } });
+  });
+  for (const a of attachments) await deleteStorageFile(a.storageKey);
+  for (const ar of archives) if (ar.archivedPath) await deleteStorageFile(ar.archivedPath);
 }
 
 export async function listMembers(companyId: string) {
